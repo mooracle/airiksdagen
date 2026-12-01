@@ -1071,9 +1071,10 @@ class TestNavigationParity:
         assert nav["decisions"] == 82  # one vote cited two navigation lines
 
     def test_role_alone_would_have_claimed_the_pledge_lists(self, rep):
-        """1,161 block-votes against 83 — the gap IS the finding."""
-        assert rep["label_toc"]["block_decisions"] == 1161
-        assert rep["role_only"]["block_decisions"] == 1428
+        """1,176 block-votes against 83 — the gap IS the finding. (1,161 / 1,428
+        before the 2026-08-13 sitting's 232 decisions; the 83 did not move.)"""
+        assert rep["label_toc"]["block_decisions"] == 1176
+        assert rep["role_only"]["block_decisions"] == 1444
 
     def test_the_finding_is_a_fact_about_two_parties_documents(self, rep):
         assert set(rep["navigational"]["by_document"]) == {

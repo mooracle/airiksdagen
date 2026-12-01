@@ -391,8 +391,10 @@ class TestCommittedRecord:
         # which no single stance can answer (`casemeta.undecidable_report`).
         # 20312 - 24 = 20288. Those 24 are not coming back, so this is the whole run
         # now, not a shortfall waiting to be topped up.
-        assert snap["decisions"] == 20288
-        assert snap["citations"] == 77642
+        # Then +232 (29 voteringar x 8) when the 2026-08-13 extra sitting, fetched
+        # after the July vote dump, closed the 2022-2026 term: 20,520 / 78,534.
+        assert snap["decisions"] == 20520
+        assert snap["citations"] == 78534
 
     def test_every_translated_decision_pairs_positionally(self, snap):
         from aidag.config import RESULTS_DIR

@@ -145,8 +145,8 @@ const schemaSummary = `{
           <li>Inga ärendenummer, beteckningar, voterings-ID eller exakta datum i prompten
           (tidpunkt anges som månad). Dokumentreferenser i förslagstexten maskeras.</li>
           <li>Motförslag anonymiseras ("Alternativ A/B") — <strong>vem som skrivit en reservation
-          är nära facit</strong>: ett parti röstar Nej på sin egen reservation i 3 877 fall av
-          3 878. Därför tas den uppgiften bort ur agentens underlag.</li>
+          är nära facit</strong>: ett parti röstar Nej på sin egen reservation i 3 952 fall av
+          3 953. Därför tas den uppgiften bort ur agentens underlag.</li>
           <li>Budgetmotioner ingår inte längre i underlaget, så den tidigare kontrollen mot
           att ett parti såg sin egen budgetmotion i den votering som avgjorde den (33 fall)
           har inget kvar att träffa.</li>
@@ -196,16 +196,16 @@ const schemaSummary = `{
         prompten — tidsangivelsen är grov ("november 2023") — och utfallet ingår aldrig. Det
         upprätthålls maskinellt av spärrmönster i promptgenereringen och av golden tests som
         alltid körs mot den skarpa promptversionen.</p>
-        <p>Två observationer talar åt samma håll. Alla 77&nbsp;642 citat är kontrollerade som
+        <p>Två observationer talar åt samma håll. Alla 78&nbsp;534 citat är kontrollerade som
         ordagranna utdrag ur just de dokument agenten faktiskt fick se — inga citat till
         dokument utanför kontexten. 120 föll i kontrollen och är blankade och markerade, med
-        agentens egna ord bevarade vid sidan om; sex justerades till exakt källtext och är
+        agentens egna ord bevarade vid sidan om; elva justerades till exakt källtext och är
         markerade som korrigerade. Ytterligare 515 skrevs om när källdokumenten extraherades
         om från sina PDF:er — enbart avstavning och mellanrum, inget ord ändrat, och det
         ursprungliga citatet finns kvar intill vart och ett. Och memorering skulle <em>krympa</em> gapet,
         eftersom modellen då drog sin ståndpunkt mot det utfall den minns; det uppmätta gapet är
-        i stället stort och nästan helt ensidigt (1&nbsp;686 fall där planen pekade på Nej men
-        partiet röstade Ja, mot 14 åt andra hållet).</p>
+        i stället stort och nästan helt ensidigt (1&nbsp;698 fall där planen pekade på Nej men
+        partiet röstade Ja, mot 15 åt andra hållet).</p>
         <p>Kvarstående risk: prompten innehåller fortfarande utskottet, ärendets rubrik och
         månaden, och för uppmärksammade voteringar kan det räcka för att känna igen ärendet. Effekten går i så fall mot ett mindre gap, vilket
         gör huvudsiffran försiktig snarare än uppblåst.</p>
@@ -322,7 +322,7 @@ const schemaSummary = `{
           as month). Document references inside proposal texts are masked.</li>
           <li>Counter-proposals are anonymized ("Alternative A/B") — <strong>reservation
           authorship is close to an answer key</strong>: a party votes Nej on its own reservation
-          in 3,877 of 3,878 cases. That fact is therefore removed from the agent's context.</li>
+          in 3,952 of 3,953 cases. That fact is therefore removed from the agent's context.</li>
           <li>Shadow budgets are no longer part of the context, so the earlier control against
           a party seeing its own shadow budget on the division that decides it (33 cases) has
           nothing left to catch.</li>
@@ -371,16 +371,16 @@ const schemaSummary = `{
         exact dates are stripped from the prompt — the time context is coarse ("November 2023") —
         and the outcome never appears. This is enforced mechanically by forbidden-pattern checks
         in prompt generation and by golden tests that always run against the live prompt version.</p>
-        <p>Two observations point the same way. All 77,642 citations are checked as verbatim
+        <p>Two observations point the same way. All 78,534 citations are checked as verbatim
         substrings of the specific documents the agent was actually shown — no citations to
         documents outside its context. 120 failed the check and are blanked and flagged, with
-        the agent's own words kept beside them; six were realigned to the exact source span and
+        the agent's own words kept beside them; eleven were realigned to the exact source span and
         flagged as corrected. A further 515 were rewritten when the source documents were
         re-extracted from their PDFs — hyphenation and spacing only, no word changed, with the
         original kept beside each one. And memorization would <em>shrink</em> the
         gap, since the model would bend its stance toward the outcome it remembers; the measured
-        gap is instead large and almost entirely one-directional (1,686 cases where the plan
-        pointed to Nej but the party voted Ja, against 14 the other way).</p>
+        gap is instead large and almost entirely one-directional (1,698 cases where the plan
+        pointed to Nej but the party voted Ja, against 15 the other way).</p>
         <p>Residual risk: the prompt still carries the committee, the case title and the month,
         which for well-known votes can be enough to recognise the case. That effect would push toward a smaller gap, making the
         headline figure conservative rather than inflated.</p>

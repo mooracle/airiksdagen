@@ -1,0 +1,79 @@
+{
+ "month": "2026-08",
+ "government": {
+  "statsminister": "Ulf Kristersson",
+  "parti": "M",
+  "koalition": [
+   "M",
+   "KD",
+   "L"
+  ],
+  "stodpartier": [
+   "SD"
+  ],
+  "beskrivning": "Regeringen Kristersson (M, KD, L) med stöd av SD enligt Tidöavtalet (2022-10-14).",
+  "sedan": "2022-10-18"
+ },
+ "indicators": [
+  {
+   "series": "SECBREPOEFF",
+   "label": "Riksbankens styrränta",
+   "value": 1.75,
+   "unit": "%",
+   "period": "2026-08-31",
+   "vintage_date": "2026-08-31",
+   "source_url": "https://api.riksbank.se/swea/v1/Observations/SECBREPOEFF"
+  },
+  {
+   "series": "KPI-yoy",
+   "label": "Inflation (KPI, årstakt)",
+   "value": 0.2,
+   "unit": "%",
+   "period": "2026-07",
+   "vintage_date": "2026-08-15",
+   "source_url": "https://statistikdatabasen.scb.se/api/v2/tables/TAB6596"
+  },
+  {
+   "series": "AKU-arbetslöshet",
+   "label": "Arbetslöshet (säsongrensad, 15–74 år)",
+   "value": 8.9,
+   "unit": "%",
+   "period": "2026-06",
+   "vintage_date": "2026-07-25",
+   "source_url": "https://statistikdatabasen.scb.se/api/v2/tables/TAB6387"
+  }
+ ],
+ "party_support": {
+  "parties": {
+   "S": 30.1,
+   "SD": 19.4,
+   "M": 17.8,
+   "V": 7.7,
+   "C": 7.0,
+   "KD": 6.4,
+   "MP": 7.2,
+   "L": 2.1
+  },
+  "n_polls": 7,
+  "period": "2026-08",
+  "vintage_date": "2026-08-27",
+  "source_url": "https://raw.githubusercontent.com/MansMeg/SwedishPolls/master/Data/Polls.csv"
+ },
+ "events": [
+  {
+   "date": "2026-08-01",
+   "text": "Lagen om mobilförbudet i landets grundskolor, fritidshem och öppna fritidsverksamheter träder i kraft och gäller nu i hela Sverige.",
+   "source_url": "https://sv.wikipedia.org/wiki/2026"
+  },
+  {
+   "date": "2026-08-28",
+   "text": "Norges kung Harald V avlider och hans son Haakon tillträder som Norges kung. Harald V var Norges kung i 35 år.",
+   "source_url": "https://sv.wikipedia.org/wiki/2026"
+  },
+  {
+   "date": "2026-08-13",
+   "text": "Val hålls till Sveriges riksdag, region- och kommunfullmäktige.",
+   "source_url": "https://sv.wikipedia.org/wiki/2026"
+  }
+ ]
+}

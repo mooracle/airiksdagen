@@ -17,7 +17,7 @@ repo root via `wrangler.toml`; the Python pipeline never runs in the cloud build
   call site (`npm run build | sed '/├─/d'`) rather than inside the script.
 - `PROMPT_VERSION` in `pipeline/aidag/config.py` is the current prompt version and
   is **`p6`** (the policy-first stance schema the live run uses). It is part of the
-  cid, so a default that lags the run makes `agent-status` report `0/20288 done`
+  cid, so a default that lags the run makes `agent-status` report `0/20520 done`
   against a full results file and `agent-prepare` emit manifests for the wrong
   schema. Bump it with the run, and pass `--prompt-version p5` when working on
   full-v3 or earlier. Tests that assert version-specific *rendering* must pin their
@@ -147,9 +147,9 @@ uv run aidag export-site      --run-id full-v4
 (inline counts, tiers and spans) and `site/public/data/anchors/` (the per-vote ref rows,
 fetched only when a panel is opened — 8.3 MB that never loads with the page).
 It also writes `site/public/data/anchors/cases.json` — votering_id → `[sv, en]` title,
-2,539 rows, 428 KB — so a citation panel can say what each citing vote was *about*
+2,565 rows, 443 KB — so a citation panel can say what each citing vote was *about*
 rather than only when it happened. One shared file, not one per document and not a
-column on the 77,522 ref rows: a vote cites ~30 lines across the corpus, and the
+column on the 78,414 ref rows: a vote cites ~30 lines across the corpus, and the
 browser caches this across all 23 document pages. It is written only when `run()`
 passes `case_titles`; `export_blocks_and_anchors()` called without them (every test)
 leaves it alone.
@@ -213,9 +213,9 @@ Cloudflare build, which runs `npm ci && npm run build` only.
 heading or topic label rather than on a promise — **6 blocks, 82 votes** (83
 vote-line pairs, which is the number the site shows per block). The finding is written
 up in `docs/topic-label-citations.md`. The report prints three scopes because they are
-three different numbers: `label_toc` (the `label`/`toc` roles alone) reads **1,161**
+three different numbers: `label_toc` (the `label`/`toc` roles alone) reads **1,176**
 vote-line pairs and printing *that* would be a false claim about two parties' pledge
-lists; `role_only` (every navigational role, headings included) reads **1,428**;
+lists; `role_only` (every navigational role, headings included) reads **1,444**;
 `navigational` — role *and* the text reading as a label, which is what the site marks —
 is the 83. `site/tests/corpus.test.mjs` re-measures the last of these in TypeScript
 against the committed export, so the duplicated rule cannot drift in one language only.
@@ -352,13 +352,13 @@ Do not remove either. It lives in `translate.py` rather than in either caller be
 there are **two** exports that must both blank: `export_site.load_decisions_by_case()`
 (the per-case JSON) and `coalition.compute()` (the `override_cases[].en` cards
 `PartyPage.astro` renders). The blanking is not only a render guard: the same export
-writes the 2,539 committed `site/src/data/cases/*.json` — and `coalition.json` beside
+writes the 2,568 committed `site/src/data/cases/*.json` — and `coalition.json` beside
 them — so dropping it puts the withdrawn text back into the repository in the other
 language, in machine-readable form, whether or not any page renders it. (The public
 `site/public/downloads/decisions-full-v4.jsonl.gz` is *not* the artifact at risk — it is
 the Swedish simulation shards concatenated verbatim and carries no English at all.)
 
-State as of 2026-08-17: **case texts 2539/2539**, **AI decisions 20288/20288** —
+State as of 2026-12-01: **case texts 2568/2568**, **AI decisions 20520/20520** —
 both passes are complete, both on `claude-haiku-4-5`, so `translate-prepare` emits
 nothing today. Work appears again only when new decisions land or when units are
 deleted from `decisions.jsonl` to re-run them. Always read it off the tool rather
@@ -379,11 +379,13 @@ not a downgrade:
   glossary, so the consistency that would otherwise depend on model strength is
   pinned in the prompt instead.
 - ~3x cheaper than Sonnet (~$1.5 vs ~$4.5 per 1,000 decisions in shadow API
-  terms — so ~$31 vs ~$91 for a full 20,288-decision pass; the real cost is
+  terms — so ~$31 vs ~$91 for a full 20,520-decision pass; the real cost is
   Claude Code usage, since these run as subagents with no API key).
 
 The workflow's own default is still `sonnet` so an unchanged launch behaves as it
-always did — **pass `model: "haiku"` explicitly.**
+always did — **pass `model: "claude-haiku-4-5"` explicitly.** Prefer the pinned id to
+the `haiku` alias: an alias resolves to whatever the *session's* Haiku is, and that
+moves between sessions.
 
 ### The three steps
 
@@ -398,10 +400,10 @@ uv run aidag translate-prepare --run-id full-v4 --kind decisions --batch-size 24
 Writes `data/interim/translate/full-v4/batches/batch-NNN.json` plus one
 self-contained request file per agent under `reqs/`. At
 `DECISIONS_PER_REQUEST = 40` the agent count is `ceil(pending / 40)` — **0** today,
-and **508** for a full 20,288-decision re-translation (`--batch-size 240` caps
+and **513** for a full 20,520-decision re-translation (`--batch-size 240` caps
 groups per manifest, not units).
 
-Note that 240 cap: 508 agents do not fit one manifest, so a full pass makes
+Note that 240 cap: 513 agents do not fit one manifest, so a full pass makes
 `translate-prepare` emit several. Run each in turn — one `Workflow` call per
 `batch-NNN.json`.
 
@@ -413,12 +415,13 @@ Workflow({
   scriptPath: "scripts/translate_batch_workflow.js",
   args: {
     manifestPath: "/abs/path/data/interim/translate/full-v4/batches/batch-001.json",
-    model: "haiku",
+    model: "claude-haiku-4-5",
   },
 })
 ```
 
-`args.model` accepts `haiku|sonnet|opus`. The manifest-loader agent stays on
+`args.model` accepts `haiku|sonnet|opus` or a `claude-*` id (the same rule
+`scripts/reservations_batch_workflow.js` follows). The manifest-loader agent stays on
 Sonnet regardless — it has to emit every item as exact structured output, and that
 reliability is worth one agent's cost.
 

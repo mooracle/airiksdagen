@@ -23,8 +23,10 @@ def check(name: str, ok: bool, detail: str = "") -> None:
         _failures.append(name)
 
 
-# Expected votering counts per riksmöte (±2% tolerance; 2025/26 still growing).
-EXPECTED_VOTERINGAR = {"2022/23": 564, "2023/24": 594, "2024/25": 656, "2025/26": 766}
+# Expected votering counts per riksmöte (±2% tolerance). All four are closed:
+# 2025/26 ended with the 2026-08-13 extra sitting, whose 29 votes (plus three
+# procedural ones published late) took it from the 766 first fetched to 798.
+EXPECTED_VOTERINGAR = {"2022/23": 564, "2023/24": 594, "2024/25": 656, "2025/26": 798}
 
 
 def verify_votes() -> None:

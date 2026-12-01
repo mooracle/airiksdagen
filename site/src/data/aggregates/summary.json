@@ -1,53 +1,53 @@
 {
  "run_id": "full-v4",
- "n_decisions": 20288,
- "overall_agreement": 0.4015,
+ "n_decisions": 20520,
+ "overall_agreement": 0.4038,
  "per_party": {
   "S": {
-   "n": 2536,
-   "agreement": 0.4803,
-   "kappa": 0.1481,
+   "n": 2565,
+   "agreement": 0.4795,
+   "kappa": 0.146,
    "avstar_recall": 0.0
   },
   "M": {
-   "n": 2536,
-   "agreement": 0.4704,
-   "kappa": -0.0015,
+   "n": 2565,
+   "agreement": 0.4737,
+   "kappa": -0.0014,
    "avstar_recall": 0.0
   },
   "SD": {
-   "n": 2536,
-   "agreement": 0.4385,
-   "kappa": 0.1299,
+   "n": 2565,
+   "agreement": 0.4421,
+   "kappa": 0.1314,
    "avstar_recall": 0.0
   },
   "C": {
-   "n": 2536,
-   "agreement": 0.392,
-   "kappa": 0.1092,
+   "n": 2565,
+   "agreement": 0.3957,
+   "kappa": 0.1106,
    "avstar_recall": 0.0
   },
   "V": {
-   "n": 2536,
-   "agreement": 0.487,
-   "kappa": 0.1497,
+   "n": 2565,
+   "agreement": 0.4901,
+   "kappa": 0.1513,
    "avstar_recall": 0.0
   },
   "KD": {
-   "n": 2536,
-   "agreement": 0.2334,
+   "n": 2565,
+   "agreement": 0.2347,
    "kappa": -0.0034,
    "avstar_recall": 0.0
   },
   "MP": {
-   "n": 2536,
-   "agreement": 0.4562,
-   "kappa": 0.1303,
+   "n": 2565,
+   "agreement": 0.4604,
+   "kappa": 0.1314,
    "avstar_recall": 0.0
   },
   "L": {
-   "n": 2536,
-   "agreement": 0.2543,
+   "n": 2565,
+   "agreement": 0.2542,
    "kappa": -0.0035,
    "avstar_recall": 0.0
   }

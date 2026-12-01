@@ -117,9 +117,12 @@ if (!args || typeof args.manifestPath !== 'string' || !args.manifestPath.include
 // The manifest loader below is deliberately NOT switched: it is a single agent
 // that has to emit 135 items as exact structured output, and that reliability
 // is worth more than one agent's cost.
+// A tier alias resolves to the SESSION's model of that tier, which moves between
+// sessions; pass an explicit id ('claude-haiku-4-5') to top up a layer that was
+// built on one, so the corpus stays single-model.
 const MODEL = args.model ?? 'sonnet'
-if (!['haiku', 'sonnet', 'opus'].includes(MODEL)) {
-  throw new Error(`translate_batch_workflow: args.model must be haiku|sonnet|opus, got ${JSON.stringify(MODEL)}`)
+if (!['haiku', 'sonnet', 'opus'].includes(MODEL) && !MODEL.startsWith('claude-')) {
+  throw new Error(`translate_batch_workflow: args.model must be haiku|sonnet|opus or a claude-* id, got ${JSON.stringify(MODEL)}`)
 }
 
 phase('Load')

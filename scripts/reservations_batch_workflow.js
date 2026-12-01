@@ -63,6 +63,13 @@ if (typeof args === 'string') { try { args = JSON.parse(args) } catch {} }
 if (!args || typeof args.manifestPath !== 'string' || !args.manifestPath.includes('reservations')) {
   throw new Error(`reservations_batch_workflow: args.manifestPath missing or invalid: ${JSON.stringify(args)}`)
 }
+// Summary model. The tier alias 'haiku' resolves to the SESSION's Haiku, which
+// moves between sessions; the committed 2,529 summaries are `claude-haiku-4-5`,
+// so a later top-up pins that id to keep the layer single-model. Default unchanged.
+const MODEL = args.model ?? 'haiku'
+if (!['haiku', 'sonnet', 'opus'].includes(MODEL) && !MODEL.startsWith('claude-')) {
+  throw new Error(`reservations_batch_workflow: unknown model ${JSON.stringify(MODEL)}`)
+}
 
 phase('Load')
 const manifest = await agent(
@@ -99,7 +106,7 @@ const results = (
       agent(prompt(item), {
         label: `reservations:${item.path.split('/').pop()}`,
         phase: 'Summarize',
-        model: 'haiku',
+        model: MODEL,
         schema: UNITS_SCHEMA,
       }).then((r) => (r ? r.units : null))),
   )

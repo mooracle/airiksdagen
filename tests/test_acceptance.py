@@ -46,8 +46,13 @@ FRAGMENTATION_GATE = 0.20
 # count of those 80 decisions. N_BLANK is unchanged at 120: every blank belongs to
 # a decision the repair did not touch, and `repair-citations` resolved all 4 new
 # paraphrases to verbatim rather than blanking any.
-N_CITATIONS = 77_642
-N_LOCATED = 77_522
+#
+# Re-measured after closing the term (2026-12-01): the 2026-08-13 extra sitting
+# added 29 voteringar = 232 decisions carrying 892 citations, so 77,642 -> 78,534
+# and 77,522 -> 78,414. N_BLANK is still 120: `repair-citations` resolved the 5
+# new paraphrases to verbatim and dropped 2 generic ones, blanking none.
+N_CITATIONS = 78_534
+N_LOCATED = 78_414
 N_BLANK = 120
 
 ABOUT_PAGE = SITE_DATA_DIR.parent / "pageviews" / "AboutPage.astro"

@@ -1,7 +1,11 @@
 # Citations that land on a topic label
 
 Measured 2026-08-17 on `full-v4` (p6, 20,288 decisions, 77,642 citations), from the
-committed anchor index. Reproduce with:
+committed anchor index. Re-measured 2026-12-01 after the term was closed with the
+2026-08-13 sitting (20,520 decisions, 78,534 citations): the finding itself — **6 blocks,
+82 votes, 83 pairs** — did not move; the role-only scopes the tables below argue against
+grew from 1,161 → 1,176 (`label`/`toc`) and 1,428 → 1,444 (every navigational role).
+The tables keep their August figures. Reproduce with:
 
 ```sh
 uv run aidag navigation-report --run-id full-v4 [--out report.json]
@@ -181,7 +185,7 @@ the report says so with the false positives named.
 - `aidag navigation-report --run-id <run>` recomputes everything above, and `--out`
   writes it as JSON.
 - `tests/test_anchors.py::TestNavigationParity` pins **6 blocks / 83 citations / 82
-  votes** and the 1,161-vs-83 gap as a ratchet against the committed run, and asserts
+  votes** and the 1,176-vs-83 gap as a ratchet against the committed run, and asserts
   that no `Vi ska …` heading and no block of `valmanifest-2022-m` is among them.
 - `tests/test_anchors.py::TestNavigationRule` and `site/tests/anchors.test.mjs` assert the
   same rule case for case in both languages, because it is written twice — once for the

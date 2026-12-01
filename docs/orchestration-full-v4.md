@@ -6,11 +6,40 @@ decision produced the same way — one grouped Opus 5 agent per ≤60 same-party
 same-context cases. Supersedes `orchestration-grouped-run.md` (full-v2, p4,
 Sonnet, group 8) for execution.
 
-The run as it now stands is **20,288**: `agent-prepare` holds out cases p6 cannot
-decide, and three "Motioner som bereds förenklat" points (24 decisions) are held out
-permanently because they reject a bundle of mutually contradictory yrkanden that no
-single `hallning` can answer. `aidag undecidable-report` prints them with the
-recovered source as evidence; CLAUDE.md has the mechanism.
+The run as it now stands is **20,520**, and it is **closed**: every votering of the
+2022–2026 term. `agent-prepare` holds out cases p6 cannot decide, and three
+"Motioner som bereds förenklat" points (24 decisions) are held out permanently
+because they reject a bundle of mutually contradictory yrkanden that no single
+`hallning` can answer. `aidag undecidable-report` prints them with the recovered
+source as evidence; CLAUDE.md has the mechanism.
+
+### Closing the term (2026-12-01, batch 37)
+
+The vote dump behind the first 36 batches was fetched on 2026-07-03, so it stopped
+at 2026-06-17. The Riksdag sat once more on **2026-08-13** and decided eight
+betänkanden (JuU41, JuU48, SfU37, SoU38–40, UU24, UbU30): 29 substantive voteringar,
+plus three procedural ones with no dokumentstatus, which are dropped like every
+other procedural vote. Batch 37 ran exactly the same way as the rest: 8 groups of 29,
+`claude-opus-5`/`high`, the same batch_id. Each layer the prompt reads was topped up
+on the model that built it: reservations and translations on `claude-haiku-4-5`,
+casemeta on `claude-sonnet-5`.
+
+Two things in that top-up are easy to get wrong next time:
+
+- **`build-worldstate` re-fetches history.** Data revisions since the July build
+  (KI-BTOT ±1.9, BNP-indikator ±0.4, asylum counts) would have silently changed
+  the `<laget_i_landet_och_omvarlden>` block of decisions already committed. The
+  rebuild was merged so the existing rows stayed frozen and only new periods and
+  events were appended. All 163 earlier case dates render byte-identically.
+- **`build-cases` does not keep row order** in `party_positions.parquet`, and
+  `export-site` writes `actual` in that order. Every one of the 2,539 existing
+  case JSONs came out reordered and otherwise identical. Those were restored from
+  git, so the commit carries only the 29 new files.
+
+`verify simulate` is green for full-v4 (20,520) and full-v3. `repair-citations`
+corrected 5 quotes, blanked 0 and dropped 2 generic citations. Both of the
+shortened lists belong to new, not-yet-translated decisions, which were then
+translated from the repaired Swedish.
 
 Run from an interactive Claude Code session (the orchestrator); no API key needed.
 
