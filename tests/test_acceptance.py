@@ -28,6 +28,7 @@ import pytest
 
 from aidag import docx
 from aidag.config import BLOCKS_DIR, PROCESSED_DIR, RESULTS_DIR, SITE_DATA_DIR
+from aidag.terms import term_of_run
 
 RUN = "full-v4"
 FROZEN_RUN = "full-v3"
@@ -223,7 +224,7 @@ class TestNoWithdrawnQuoteSurvivesInEnglish:
 
     def test_the_coalition_override_cards_withhold_it(self):
         path = _skip_unless(
-            SITE_DATA_DIR / "aggregates" / "coalition.json",
+            SITE_DATA_DIR / "aggregates" / term_of_run(RUN).id / "coalition.json",
             f"uv run aidag build-aggregates --run-id {RUN}",
         )
         cards = json.loads(path.read_text(encoding="utf-8")).get("override_cases") or []

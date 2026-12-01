@@ -1,0 +1,126 @@
+{
+ "default": "2022-2026",
+ "current": "2026-2030",
+ "chamber_seats": 349,
+ "terms": [
+  {
+   "id": "2022-2026",
+   "election": "2022-09-11",
+   "riksmoten": [
+    "2022/23",
+    "2023/24",
+    "2024/25",
+    "2025/26"
+   ],
+   "seats": {
+    "S": 107,
+    "SD": 73,
+    "M": 68,
+    "V": 24,
+    "C": 24,
+    "KD": 19,
+    "MP": 18,
+    "L": 16
+   },
+   "manifesto_year": 2022,
+   "run_id": "full-v4",
+   "status": "closed",
+   "as_of": null,
+   "sources": [
+    "https://data.riksdagen.se/votering/ (2022/23:1017-1, statsministeromröstning)"
+   ]
+  },
+  {
+   "id": "2026-2030",
+   "election": "2026-09-13",
+   "riksmoten": [
+    "2026/27",
+    "2027/28",
+    "2028/29",
+    "2029/30"
+   ],
+   "seats": {
+    "S": 99,
+    "M": 70,
+    "SD": 62,
+    "V": 30,
+    "C": 25,
+    "KD": 22,
+    "MP": 22,
+    "L": 19
+   },
+   "manifesto_year": 2026,
+   "run_id": null,
+   "status": "open",
+   "as_of": "2026-12-01",
+   "sources": [
+    "https://data.riksdagen.se/votering/ (2026/27:1130-1, statsministeromröstning)",
+    "https://sv.wikipedia.org/wiki/Regeringsbildningen_i_Sverige_efter_valet_2026"
+   ]
+  }
+ ],
+ "governments": [
+  {
+   "name": "Andersson",
+   "pm": "Magdalena Andersson",
+   "pm_party": "S",
+   "coalition": [
+    "S"
+   ],
+   "support": [],
+   "agreement": null,
+   "elected": null,
+   "pm_vote": null,
+   "start": "2021-11-30",
+   "caretaker_from": "2022-09-15"
+  },
+  {
+   "name": "Kristersson I",
+   "pm": "Ulf Kristersson",
+   "pm_party": "M",
+   "coalition": [
+    "M",
+    "KD",
+    "L"
+   ],
+   "support": [
+    "SD"
+   ],
+   "agreement": "Tidöavtalet",
+   "elected": "2022-10-17",
+   "pm_vote": {
+    "votering": "2022/23:1017-1",
+    "ja": 176,
+    "nej": 173,
+    "avstar": 0,
+    "franvarande": 0
+   },
+   "start": "2022-10-18",
+   "caretaker_from": "2026-09-17"
+  },
+  {
+   "name": "Kristersson II",
+   "pm": "Ulf Kristersson",
+   "pm_party": "M",
+   "coalition": [
+    "M",
+    "KD",
+    "L",
+    "C"
+   ],
+   "support": [],
+   "agreement": null,
+   "elected": "2026-11-30",
+   "pm_vote": {
+    "votering": "2026/27:1130-1",
+    "ja": 127,
+    "nej": 158,
+    "avstar": 63,
+    "franvarande": 1
+   },
+   "start": "2026-12-04",
+   "caretaker_from": null,
+   "start_planned": true
+  }
+ ]
+}

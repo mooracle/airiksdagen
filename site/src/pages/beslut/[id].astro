@@ -1,0 +1,14 @@
+---
+import DecisionPage from '../../pageviews/DecisionPage.astro';
+import { getDecisions } from '../../lib/votes';
+
+// Keyed by the Riksdag's own document id (HD01SoU39), which is unique across
+// riksmöten — a committee code like SoU39 alone recurs every year.
+export function getStaticPaths() {
+  return getDecisions().map((decision) => ({ params: { id: decision.dok_id }, props: { decision } }));
+}
+
+const { decision } = Astro.props;
+---
+
+<DecisionPage lang="sv" decision={decision} />

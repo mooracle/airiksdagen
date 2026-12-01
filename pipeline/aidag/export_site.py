@@ -2,8 +2,12 @@
 
 Writes site/src/data/ (committed — regenerated locally by `aidag export-site`):
   cases/{votering_id}.json   full case + per-seat votes + 8 AI decisions
-  index/cases-index.json     one compact row per case for the search island
-  aggregates/*.json          copied from results/aggregates/{run_id}/
+  index/cases-index.json     one compact row per case; the site derives its
+                             per-term vote lists from it at build time
+  index/decisions.json       per report, the documents it treats (uncapped)
+  aggregates/<term>/*.json   copied from results/aggregates/{run_id}/ — one
+                             directory per parliamentary term, never pooled
+  terms.json                 the term registry (aidag.terms)
   meta.json                  run metadata, party table, attribution
 
 The AI-side aggregates (`ai_pairs_matrix`, `by_area`, `flips`) are computed here
@@ -27,6 +31,7 @@ from aidag.config import (
     PARTIES,
     PARTY_PROGRAMS,
     PROCESSED_DIR,
+    RAW_DIR,
     RESULTS_DIR,
     RIKSDAG_ATTRIBUTION,
     SITE_DATA_DIR,
@@ -508,6 +513,97 @@ def annotate_coalition(alternatives: list[dict], actual: dict, ai: dict) -> None
         )
 
 
+def export_terms() -> None:
+    """Write the term registry the site reads (`terms.json`).
+
+    Its own function because it needs no parquet and no run: the registry is
+    plain facts, and a change to it — a government taking office, the default
+    term moving — should not require the whole export to publish.
+    """
+    from aidag import terms
+
+    SITE_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    (SITE_DATA_DIR / "terms.json").write_text(
+        json.dumps(terms.as_site_json(), ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+
+
+def decision_documents(dok_ids) -> dict[str, dict[str, int]]:
+    """dok_id -> how many documents of each kind the report treats, UNCAPPED.
+
+    `cases.parquet` carries a `references` list too, and it is the wrong source
+    for this: `build_cases.extract_references()` stops at 20, 355 of the 883
+    reports treat more than that, and the Riksdag lists the motions first — so
+    the one proposition a report exists to decide is exactly what falls off the
+    end. Read from that list, 18 reports on a government bill and 29 on a
+    government communication came out as "motions only", among them ones whose
+    own summary opens "Riksdagen sa ja till regeringens förslag".
+    (`corpus._references_by_case` goes to the raw json for the same reason.)
+
+    Kinds: `prop` (proposition), `skr` (regeringens skrivelse — an account, not
+    a proposal; the Riksdag files both under `ref_dok_typ: prop` and only the
+    document name tells them apart), `mot`, `frsrdg` (a submission from a
+    Riksdag body). Counted per distinct document.
+    """
+    out: dict[str, dict[str, int]] = {}
+    missing: list[str] = []
+    for dok_id in sorted(set(dok_ids)):
+        path = RAW_DIR / "dokumentstatus" / f"{dok_id}.json"
+        if not path.exists():
+            missing.append(dok_id)
+            continue
+        ds = json.loads(path.read_text())["dokumentstatus"]
+        refs = (ds.get("dokreferens") or {}).get("referens") or []
+        if isinstance(refs, dict):
+            refs = [refs]
+        kinds: dict[str, str] = {}
+        for r in refs:
+            if r.get("referenstyp") != "behandlar" or not r.get("ref_dok_id"):
+                continue
+            if r.get("ref_dok_dokumentnamn") == "Regeringens skrivelse":
+                kinds[r["ref_dok_id"]] = "skr"
+            else:
+                kinds[r["ref_dok_id"]] = r.get("ref_dok_typ") or "other"
+        counts: dict[str, int] = {}
+        for kind in kinds.values():
+            counts[kind] = counts.get(kind, 0) + 1
+        out[dok_id] = dict(sorted(counts.items()))
+    if missing:
+        raise SystemExit(
+            f"export: no raw dokumentstatus for {len(missing)} report(s) ({', '.join(missing[:5])}"
+            f"{'…' if len(missing) > 5 else ''}). Their kind would silently fall back to a guess; "
+            "re-fetch them (`aidag fetch`) before exporting."
+        )
+    return out
+
+
+def export_decision_docs(dok_ids=None) -> int | None:
+    """Write `index/decisions.json` — per report, the documents it treats.
+
+    The site types a decision from this (government bill, government report,
+    members' motions) and states the counts on the decision page. Its own
+    function, like `export_terms`, because it needs neither a run nor the
+    per-case export.
+
+    `data/raw/` is local-only. Where the whole directory is absent the committed
+    file is left as it is — said out loud, and returned as None — rather than
+    replaced by an empty one; a report that is missing from a directory that
+    *is* there fails instead (see `decision_documents`).
+    """
+    if not (RAW_DIR / "dokumentstatus").is_dir():
+        print("decision documents: data/raw/dokumentstatus is absent — index/decisions.json left as committed")
+        return None
+    if dok_ids is None:
+        dok_ids = pl.read_parquet(PROCESSED_DIR / "cases.parquet")["dok_id"].unique().to_list()
+    docs = decision_documents(dok_ids)
+    out = SITE_DATA_DIR / "index" / "decisions.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # one report per line: 883 rows that diff as rows
+    rows = [f" {json.dumps(k)}: {json.dumps(v, sort_keys=True)}" for k, v in sorted(docs.items())]
+    out.write_text("{\n" + ",\n".join(rows) + "\n}\n", encoding="utf-8")
+    return len(docs)
+
+
 def run(run_id: str | None = None) -> None:
     cases = pl.read_parquet(PROCESSED_DIR / "cases.parquet")
     positions = pl.read_parquet(PROCESSED_DIR / "party_positions.parquet")
@@ -535,12 +631,27 @@ def run(run_id: str | None = None) -> None:
 
     reservations_by_key = load_reservations()  # keyed 'votering_id:alt_id'
 
+    # One export publishes one term. Every aggregate written below is computed
+    # over the cases exported here, so a cases.parquet holding two terms would
+    # pool them into one pairs matrix, one gap rate, one flip count — the thing
+    # the term registry exists to prevent. Refuse rather than publish that.
+    from aidag import terms
+
+    term = terms.term_of_run(run_id)
+    foreign = sorted({rm for rm in cases["rm"].unique().to_list() if rm not in term.riksmoten})
+    if foreign:
+        raise SystemExit(
+            f"export-site: cases.parquet holds riksmöten outside term {term.id} ({', '.join(foreign)}). "
+            "This export is single-term; see docs/plans/multiterm-ui.md."
+        )
+
     cases_dir = SITE_DATA_DIR / "cases"
     if cases_dir.exists():
         shutil.rmtree(cases_dir)
     cases_dir.mkdir(parents=True)
     (SITE_DATA_DIR / "index").mkdir(parents=True, exist_ok=True)
-    (SITE_DATA_DIR / "aggregates").mkdir(parents=True, exist_ok=True)
+    agg_dir = SITE_DATA_DIR / "aggregates" / term.id
+    agg_dir.mkdir(parents=True, exist_ok=True)
 
     pos_by_case: dict[str, dict] = {}
     for r in positions.iter_rows(named=True):
@@ -704,7 +815,9 @@ def run(run_id: str | None = None) -> None:
 
     index_json = json.dumps(index, ensure_ascii=False)
     (SITE_DATA_DIR / "index" / "cases-index.json").write_text(index_json)
-    # The case browser fetches the index client-side -> must live in public/.
+    # Published as open data too (linked from /om/). The vote browser no longer
+    # fetches this file — it reads the per-term /data/votes/<term>.<lang>.json the
+    # site builds from it — but the URL is public and stays.
     public_data = SITE_DATA_DIR.parents[1] / "public" / "data"
     public_data.mkdir(parents=True, exist_ok=True)
     (public_data / "cases-index.json").write_text(index_json)
@@ -712,7 +825,7 @@ def run(run_id: str | None = None) -> None:
     agg_src = RESULTS_DIR / "aggregates" / run_id if run_id else None
     if agg_src and agg_src.exists():
         for f in agg_src.glob("*.json"):
-            shutil.copy(f, SITE_DATA_DIR / "aggregates" / f.name)
+            shutil.copy(f, agg_dir / f.name)
 
     # Corpus documents for the /dokument/ pages (citation deep links).
     # Blocks and anchors FIRST: their guards refuse a mismatched extraction, and
@@ -741,14 +854,13 @@ def run(run_id: str | None = None) -> None:
                     "support": value,
                     "n_polls": support["n_polls"],
                 })
-    (SITE_DATA_DIR / "aggregates" / "party_support.json").write_text(
+    (agg_dir / "party_support.json").write_text(
         json.dumps(support_rows, ensure_ascii=False)
     )
 
     # Real-vote analytics (no AI involved) + researcher downloads.
     from aidag import analytics
 
-    agg_dir = SITE_DATA_DIR / "aggregates"
     (agg_dir / "pairs_matrix.json").write_text(json.dumps(analytics.pairs_matrix()))
     (agg_dir / "gov_defeats.json").write_text(
         json.dumps(analytics.gov_defeats(), ensure_ascii=False)
@@ -832,4 +944,6 @@ def run(run_id: str | None = None) -> None:
         "attribution": RIKSDAG_ATTRIBUTION,
     }
     (SITE_DATA_DIR / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1))
+    export_terms()
+    export_decision_docs(cases["dok_id"].unique().to_list())
     print(f"exported {len(index)} cases to {SITE_DATA_DIR} (run_id={run_id})")

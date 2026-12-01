@@ -2,15 +2,31 @@
 import Base from '../layouts/Base.astro';
 import ConfidenceMeter from '../components/ConfidenceMeter.astro';
 import PartyBadge from '../components/PartyBadge.astro';
-import { getMeta, getAggregate, corpusDocsByParty, corpusCitationStats } from '../lib/data';
+import TermSwitch from '../components/TermSwitch.astro';
+import { getMeta, getAggregate, corpusDocsByParty, corpusCitationStats, type AreaStats } from '../lib/data';
 import { docTitle } from '../lib/doctext';
+import { getTerm, roleInTerm, termLabel } from '../lib/terms';
+import { termsWithVotes } from '../lib/votes';
+import { topicSlug } from '../lib/topics';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
-interface Props { lang: Lang; code: string }
-const { lang, code } = Astro.props;
+/**
+ * One party's record for ONE term: /parti/<code>/<term>/.
+ *
+ * The party's term-neutral profile is PartyHub.astro (/parti/<code>/). Every
+ * figure here is computed inside the term named in the heading — the plan the
+ * party is read against is that term's manifesto, and its role is the one it had
+ * under that term's government — so this page takes the term as a required prop
+ * and passes it to every aggregate it reads.
+ */
+interface Props { lang: Lang; code: string; term: string }
+const { lang, code, term } = Astro.props;
 const t = useTranslations(lang);
 const meta = getMeta();
 const party = meta.parties[code];
+const termObj = getTerm(term);
+const label = termLabel(term);
+const analysed = termsWithVotes();
 
 /** p6 gap, per party; null on the older vote-matching runs. */
 interface ValidityLevel { n: number; gap_rate: number | null }
@@ -27,7 +43,7 @@ const gap = getAggregate<{
     /** the same split INSIDE the headline tier — the robustness question */
     validity_explicit?: Record<string, Record<string, ValidityLevel>>;
   }>;
-}>('gap');
+}>('gap', term);
 const pgap = gap?.per_party?.[code];
 /** Fixed level order per field — sorted alphabetically in the JSON, but these
  * are ordinal: the whole point is reading strongest → weakest down the table. */
@@ -142,7 +158,7 @@ interface OverrideCase {
   rubrik_en?: string | null;
   en?: { motivering: string; citations: { quote: string; princip?: string }[] } | null;
 }
-const coalition = getAggregate<{ override_cases: OverrideCase[] }>('coalition');
+const coalition = getAggregate<{ override_cases: OverrideCase[] }>('coalition', term);
 const overrideCases = (coalition?.override_cases ?? [])
   .filter((c) => c.parti === code)
   .sort((a, b) => b.datum.localeCompare(a.datum));
@@ -153,14 +169,25 @@ const overrideCases = (coalition?.override_cases ?? [])
 /** Vote names for the override-case chips. (The confusion matrix that used to
  *  share this is gone; only the chips are left, so `LABELS` went with it.) */
 const voteLabel: Record<string, string> = { Ja: t('vote.Ja'), Nej: t('vote.Nej'), 'Avstår': t('vote.Avstår') };
-const BLOC_KEY = {
-  government: 'bloc.government',
-  support: 'bloc.support',
-  opposition: 'bloc.opposition',
+// The role is the party's under the government this term formed — read off the
+// registry, never off a per-party constant, which was true of one term only.
+const ROLE_KEY = {
+  government: 'role.government',
+  support: 'role.support',
+  opposition: 'role.opposition',
 } as const;
-const blocLabel = party?.bloc && party.bloc in BLOC_KEY
-  ? t(BLOC_KEY[party.bloc as keyof typeof BLOC_KEY])
-  : null;
+const role = roleInTerm(code, termObj);
+const blocLabel = role ? t(ROLE_KEY[role]) : null;
+
+// Topic by topic: where this party's votes followed its own plan, and where
+// they did not. The same cells as the analysis page's matrix, read down one
+// column and sorted, with each row a door to that topic's decisions.
+const byArea = getAggregate<AreaStats>('by_area', term);
+const areaRows = (byArea?.areas ?? [])
+  .map((area) => ({ area, cell: byArea!.per_area[area]?.per_party[code] }))
+  .filter((r) => r.cell && r.cell.n > 0 && r.cell.follow_rate != null)
+  .sort((a, b) => a.cell!.follow_rate! - b.cell!.follow_rate!);
+const areaAvg = byArea?.per_party[code]?.follow_rate ?? null;
 
 // This party's own documents — the evidence every number above is measured
 // against. The page led with a gap percentage and never named the texts it was
@@ -183,15 +210,16 @@ const dokPath = (slug: string) => localePath(lang, `/dokument/${slug}/`);
 const num = (n: number) => n.toLocaleString(sv ? 'sv-SE' : 'en-GB');
 ---
 
-<Base lang={lang} title={party?.name ?? code} description={`${party?.name ?? code} ${t('meta.desc.partySuffix')}`} path={`/parti/${code.toLowerCase()}/`}>
+<Base lang={lang} title={`${party?.name ?? code} ${label}`} description={`${party?.name ?? code} ${label} ${t('meta.desc.partySuffix')}`} path={`/parti/${code.toLowerCase()}/${term}/`}>
   {/* Explicit map rather than t(`bloc.${...}`): the key type is a union of the
       literal keys, so a template string is not assignable and `astro check`
       rejects it. This also keeps an unexpected bloc value from rendering the raw
       key on the page. */}
-  <p class="eyebrow">{blocLabel ?? t('party.kicker')}</p>
+  <p class="eyebrow">{sv ? `Riksdagen ${label}` : `The Riksdag ${label}`}{blocLabel && ` · ${blocLabel}`} · {termObj.seats[code] ?? 0} {sv ? 'mandat' : 'seats'}</p>
   <h1 class="ptitle">
-    <PartyBadge code={code} parties={meta.parties} size={34} /> {party?.name ?? code}
+    <PartyBadge code={code} parties={meta.parties} size={34} /> {party?.name ?? code} <span class="muted">{label}</span>
   </h1>
+  <TermSwitch lang={lang} current={term} hrefFor={(id) => (analysed.has(id) ? `/parti/${code.toLowerCase()}/${id}/` : null)} />
 
   {/* ONE block, not three cards and a heading. It reads top to bottom as one
       argument: the finding, what it was computed on, the documents it was read
@@ -297,6 +325,31 @@ const num = (n: number) => n.toLocaleString(sv ? 'sv-SE' : 'en-GB');
       subject than what a party's documents say against how it voted.
       party_timeseries.json and party_support.json are still exported. */}
 
+  {areaRows.length > 0 && (
+    <>
+      <h2>{sv ? 'Ämne för ämne' : 'Topic by topic'}</h2>
+      <p class="muted ovintro">
+        {sv
+          ? `Andel av partiets röster (Ja eller Nej) som följde den egna planen, per ämnesområde — lägst först. Partiets snitt över hela mandatperioden är ${areaAvg == null ? '–' : `${(areaAvg * 100).toFixed(0)} %`}.`
+          : `Share of the party’s votes (Yes or No) that followed its own plan, by topic — lowest first. Its average across the whole term is ${areaAvg == null ? '–' : `${(areaAvg * 100).toFixed(0)}%`}.`}
+      </p>
+      <div class="card arealist">
+        {areaRows.map(({ area, cell }) => {
+          const slug = topicSlug(area);
+          const name = meta.policy_areas?.[area]?.[lang] ?? area;
+          return (
+            <a class="arow" href={slug ? localePath(lang, `/amne/${slug}/${term}/`) : undefined}>
+              <span class="a-name">{name}</span>
+              <span class="a-bar" aria-hidden="true"><span style={`width:${(cell!.follow_rate! * 100).toFixed(1)}%;background:${party?.color ?? 'var(--muted)'}`} /></span>
+              <span class="a-pct">{(cell!.follow_rate! * 100).toFixed(0)}%</span>
+              <span class="a-n muted">{num(cell!.follows)} {sv ? 'av' : 'of'} {num(cell!.n)}</span>
+            </a>
+          );
+        })}
+      </div>
+    </>
+  )}
+
   {overrideCases.length > 0 && (
     <>
       <h2>{t('coalition.overrideTitle')} <span class="muted">({overrideCases.length})</span></h2>
@@ -368,13 +421,30 @@ const num = (n: number) => n.toLocaleString(sv ? 'sv-SE' : 'en-GB');
     </>
   )}
 
-  <p><a href={localePath(lang, '/parti/')}>← {t('party.title')}</a></p>
+  <p><a href={localePath(lang, `/parti/${code.toLowerCase()}/`)}>← {party?.name ?? code}</a></p>
 
   <style>
     /* Validity: the gap re-cut by the model's own read strength. Three small
        blocks side by side rather than one wide table — each field is its own
        ordinal scale and they are read down, not across. */
-    .ptitle { display: flex; align-items: center; gap: 0.55rem; }
+    .ptitle { display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
+    /* topic by topic: the same row grammar as the home page's party bars */
+    .arealist { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+    .arow {
+      display: grid; grid-template-columns: 15rem minmax(0, 1fr) 3.2rem 6.5rem;
+      align-items: center; gap: 0.9rem; padding: 0.42rem 0.35rem;
+      text-decoration: none; color: inherit; border-radius: 6px; font-size: 0.93rem;
+    }
+    .arow:hover { background: var(--panel-2); }
+    .arow:hover .a-name { color: var(--accent-ink); text-decoration: underline; }
+    .a-bar { display: block; height: 9px; border-radius: 999px; background: #ebe8df; overflow: hidden; }
+    .a-bar > span { display: block; height: 100%; border-radius: 999px; }
+    .a-pct { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .a-n { text-align: right; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+    @media (max-width: 700px) {
+      .arow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name pct' 'bar n'; row-gap: 0.25rem; }
+      .a-name { grid-area: name; } .a-pct { grid-area: pct; } .a-bar { grid-area: bar; } .a-n { grid-area: n; }
+    }
     /* the party's own colour keys its headline panel */
     .phead { border-left-color: var(--pc, var(--gold)); }
     /* Sections inside the one block, separated by a hairline rather than by

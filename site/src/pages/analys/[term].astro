@@ -1,0 +1,14 @@
+---
+import Analysis from '../../pageviews/Analysis.astro';
+import { termsWithVotes } from '../../lib/votes';
+
+// One page per term that holds analysed votes. A term without any has nothing
+// to compare, so it gets no page rather than an empty one.
+export function getStaticPaths() {
+  return [...termsWithVotes()].map((term) => ({ params: { term } }));
+}
+
+const { term } = Astro.params;
+---
+
+<Analysis lang="sv" term={term!} />

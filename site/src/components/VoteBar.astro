@@ -1,0 +1,66 @@
+---
+/**
+ * How the chamber divided, as one proportional bar with the four counts.
+ *
+ * Counts are of all 349 seats (independents included), so the bar is the
+ * chamber that voted. The result sentence is separate — a bar shows a split,
+ * not who it was a win for — and callers print it beside this.
+ */
+import { useTranslations, type Lang } from '../i18n/ui';
+
+interface Props {
+  lang: Lang;
+  ja: number;
+  nej: number;
+  avstar: number;
+  franvarande: number;
+  /** drop the written counts — for dense lists where the row prints its own */
+  bare?: boolean;
+}
+const { lang, ja, nej, avstar, franvarande, bare = false } = Astro.props;
+const t = useTranslations(lang);
+const parts = [
+  { v: 'Ja', n: ja },
+  { v: 'Nej', n: nej },
+  { v: 'Avstår', n: avstar },
+  { v: 'Frånvarande', n: franvarande },
+] as const;
+const total = Math.max(1, ja + nej + avstar + franvarande);
+const text = parts.map((p) => `${t(`vote.${p.v}`)} ${p.n}`).join(' · ');
+---
+<div class={bare ? 'votebar bare' : 'votebar'}>
+  <div class="vb-bar" role="img" aria-label={text}>
+    {parts.filter((p) => p.n > 0).map((p) => (
+      <span data-v={p.v} style={`flex:${p.n} 0 0`} title={`${t(`vote.${p.v}`)} ${p.n}`} />
+    ))}
+  </div>
+  {!bare && (
+    <ul class="vb-keys">
+      {parts.map((p) => (
+        <li data-zero={p.n === 0 ? '' : undefined}>
+          <span class="sw" data-v={p.v} /><b>{p.n}</b> {t(`vote.${p.v}`)}
+          {p.v !== 'Frånvarande' && p.n > 0 && <span class="muted"> ({Math.round((p.n / total) * 100)}%)</span>}
+        </li>
+      ))}
+    </ul>
+  )}
+</div>
+
+<style>
+  .votebar { max-width: none; }
+  .vb-bar { display: flex; gap: 2px; height: 12px; border-radius: 999px; overflow: hidden; background: var(--line); }
+  .bare .vb-bar { height: 8px; }
+  .vb-bar > span { display: block; min-width: 3px; }
+  [data-v='Ja'] { background: var(--ja); }
+  [data-v='Nej'] { background: var(--nej); }
+  [data-v='Avstår'] { background: var(--avstar); }
+  [data-v='Frånvarande'] { background: var(--franvarande); }
+  .vb-keys {
+    display: flex; flex-wrap: wrap; gap: 0.2rem 1.1rem; list-style: none;
+    margin: 0.5rem 0 0; padding: 0; font-size: 0.86rem; max-width: none;
+  }
+  .vb-keys li { display: inline-flex; align-items: baseline; gap: 0.35rem; white-space: nowrap; }
+  .vb-keys li[data-zero] { color: var(--muted); }
+  .vb-keys b { font-variant-numeric: tabular-nums; }
+  .sw { width: 0.62em; height: 0.62em; border-radius: 2px; flex: none; transform: translateY(-0.05em); }
+</style>

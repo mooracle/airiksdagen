@@ -1,3 +1,5 @@
+import { topicSlugTo } from '../lib/topics.ts';
+
 export const languages = { sv: 'Svenska', en: 'English' } as const;
 export type Lang = keyof typeof languages;
 
@@ -13,7 +15,9 @@ export const ui = {
     'meta.desc.about': 'Så fungerar projektet: källor, metod, prompten som agenterna får, kända begränsningar och hela datamängden som öppen data.',
     'nav.langLabel': 'Språk',
     'nav.langSwitch': 'Byt språk till',
-    'nav.cases': 'Ärenden',
+    'nav.cases': 'Voteringar',
+    'nav.topics': 'Ämnen',
+    'nav.terms': 'Mandatperioder',
     'nav.parties': 'Partier',
     'nav.documents': 'Dokument',
     'nav.analysis': 'Analys',
@@ -28,7 +32,7 @@ export const ui = {
     'analysis.matrixAiNote':
       'Andel voteringar där två partiers dokumenttrogna ståndpunkt sammanföll. Hörnmarkering = minst 10 procentenheters skillnad mot den verkliga tabellen. Ingen frånvaro finns här: varje parti har en plan i varje votering, så nämnaren är samtliga voteringar.',
     'analysis.defeats': 'Regeringssidans förluster',
-    'analysis.defeatsNote': 'Voteringar där M, KD och L hade en gemensam linje och kammaren beslutade tvärtom.',
+    'analysis.defeatsNote': 'Voteringar där {gov} hade en gemensam linje och kammaren beslutade tvärtom.',
     'analysis.dissenters': 'Flest avvikelser från partilinjen',
     'analysis.dissents': 'Avvikelser',
     'analysis.votesCast': 'Avgivna röster',
@@ -61,10 +65,10 @@ export const ui = {
     'flip.soloShort': 'ensamt',
     'flip.soloTip': 'Partiets egna åtaganden hade räckt för att vända beslutet, utan att något annat parti ändrade sin röst.',
     'flip.perPartyNote':
-      'Ett beslut kan bäras av flera partier samtidigt, så kolumnen ”Vände beslutet” summerar till mer än antalet vända beslut. Regeringspartierna dominerar av samma skäl som mätningen i övrigt: de läses mot sina egna valmanifest, inte mot Tidöavtalet.',
+      'Ett beslut kan bäras av flera partier samtidigt, så kolumnen ”Vände beslutet” summerar till mer än antalet vända beslut. Regeringspartierna dominerar av samma skäl som mätningen i övrigt: de läses mot sina egna valmanifest, inte mot {agreement}.',
     'flip.casesTitle': 'Voteringarna',
     'flip.casesNote': 'Visar de {shown} senaste av {n}.',
-    'flip.browseAll': 'Se alla i ärendesöket →',
+    'flip.browseAll': 'Se alla bland voteringarna →',
     'flip.caveat':
       'Detta är ett räkneexempel, inte en förutsägelse. Det visar vad kammarens siffror hade blivit om varje uttryckligt åtagande följts — inte vad som hade hänt politiskt. Hade partierna röstat annorlunda hade utskottet troligen skrivit ett annat förslag, andra partier reagerat och förhandlingarna sett annorlunda ut. Läs raderna som frågor om enskilda åtaganden, inte som en alternativ mandatperiod.',
     'flip.caseFlips': 'Beslutet hade blivit ett annat',
@@ -103,7 +107,7 @@ export const ui = {
     'coalition.baselineNote':
       'Med utskottet = andelen voteringar där partiet röstade Ja, för utskottets förslag. Med egen plan = andelen där partiets röst stämde med den sida dess egna dokument pekar mot. Skillnaden är den andra minus den första: negativ betyder att partiet oftare följde utskottet än sin egen plan.',
     'coalition.govNote':
-      'M, KD och L läses mot sina egna valmanifest och partiprogram, inte mot Tidöavtalet. Att de röstade med utskottet i över 99 % av voteringarna medan deras egna planer ofta pekar åt ett annat håll är därför inte ett fel i mätningen — det är resultatet. Skillnaden är vad koalitionsuppgörelsen bär, inte partiprogrammet.',
+      '{gov} läses mot sina egna valmanifest och partiprogram, inte mot {agreement}. Att regeringspartierna nästan alltid röstade med utskottet medan deras egna planer ofta pekar åt ett annat håll är därför inte ett fel i mätningen — det är resultatet. Skillnaden är vad regeringssamarbetet bär, inte partiprogrammet.',
     'coalition.overrideTitle': 'När koalitionen väger tyngre än de egna dokumenten',
     'coalition.overrideIntro':
       'Voteringar där partiets egna dokument uttryckligen talar för att rösta mot utskottet — men partiet röstade Ja ändå. Uppdelat efter om partiet självt lagt reservationen.',
@@ -132,11 +136,11 @@ export const ui = {
     'nav.method': 'Metod',
     'nav.data': 'Data',
     'nav.about': 'Om',
-    'footer.about': 'Ett öppet, partipolitiskt obundet forskningsprojekt som kopplar partiernas egna valmanifest och partiprogram till hur de röstade i riksdagen 2022–2026 — och visar var de går isär.',
+    'footer.about': 'Ett öppet, partipolitiskt obundet forskningsprojekt som kopplar partiernas egna valmanifest och partiprogram till hur de röstade i riksdagen, mandatperiod för mandatperiod — och visar var de går isär.',
     'footer.sources': 'Källor',
     'footer.open': 'Öppet',
     'home.intro':
-      'Varje votering i sakfrågan i riksdagen 2022–2026, kopplad till vad partiernas egna valmanifest och partiprogram säger i frågan. För varje votering och parti läser en AI-agent partiets egna dokument — och inga andras — tar ställning till det motförslaget kräver och citerar ordagrant de stycken ståndpunkten vilar på. Varje citat länkar till sin rad i dokumentet. Där partiets egen text pekar åt ett håll och rösten gick åt det andra markeras det. Blockdokument som Tidöavtalet och budgetmotioner ingår medvetet inte: varje parti mäts mot sin egen plan.',
+      'Varje votering i sakfrågan i riksdagen, kopplad till vad partiernas egna valmanifest och partiprogram säger i frågan. För varje votering och parti läser en AI-agent partiets egna dokument — och inga andras — tar ställning till det motförslaget kräver och citerar ordagrant de stycken ståndpunkten vilar på. Varje citat länkar till sin rad i dokumentet. Där partiets egen text pekar åt ett håll och rösten gick åt det andra markeras det. Blockdokument som Tidöavtalet och budgetmotioner ingår medvetet inte: varje parti mäts mot sin egen plan.',
     'home.disclaimer':
       'Ingen förutsägelse: AI:n ombeds aldrig gissa hur partiet röstade och får aldrig veta utfallet. Den redovisar vad partiets egen text stödjer — avvikelsen från den verkliga rösten är resultatet. Skulle modellen minnas utfallen drar det läsningarna mot de verkliga rösterna, så avvikelserna blir färre, inte fler. Projektet är partipolitiskt obundet.',
     'home.gapByParty': 'Hur ofta röstade partierna mot sin egen plan?',
@@ -147,7 +151,7 @@ export const ui = {
     'home.tabAll': 'Alla lästa beslut',
     'home.gapHeadline': 'av rösterna med ett uttryckligt åtagande i planen gick emot åtagandet',
     'home.tiers': 'Evidensnivåer',
-    'home.kicker': 'Riksdagen 2022–2026',
+    'home.kicker': 'Sveriges riksdag',
     'home.secBrowse': 'Utforska',
     'home.secParties': 'Per parti',
     'home.latest': 'Senaste ärenden',
@@ -156,7 +160,7 @@ export const ui = {
     'home.timeline': 'Navigera i tiden',
     'home.timelineNote': 'Varje ruta är en månad: antal voteringar, färg efter hur ofta partiernas röster följde den egna planen (grön = följer planen). Klicka för månadens ärenden.',
     'home.cases': 'ärenden',
-    'home.search': 'Sök ärende',
+    'home.search': 'Sök en votering',
     'home.searchBtn': 'Sök',
     'home.forJournalists': 'Journalist',
     'home.forJournalistsTitle': 'Var avviker partierna från planen?',
@@ -227,9 +231,9 @@ export const ui = {
     'case.notTranslated': '',
     'case.originalSv': 'Original (svenska)',
     'case.translatedQuote': 'översättning',
-    'browser.title': 'Alla ärenden',
-    'case.open': 'Öppna ärendet',
-    'browser.search': 'Sök ärende…',
+    'browser.title': 'Alla voteringar',
+    'case.open': 'Öppna voteringen',
+    'browser.search': 'Sök votering eller ämne…',
     'browser.filter.all': 'Alla',
     'browser.filter.allAreas': 'Alla ämnesområden',
     'browser.filter.allMonths': 'Alla månader',
@@ -252,10 +256,10 @@ export const ui = {
     'browser.flipTip': 'Kammarens beslut hade blivit ett annat om de uttryckliga åtagandena följts',
     'browser.showing': 'Visar',
     'browser.of': 'av',
-    'browser.cases': 'ärenden',
+    'browser.cases': 'voteringar',
     'browser.prev': 'Föregående',
     'browser.next': 'Nästa',
-    'browser.noResults': 'Inga ärenden matchar filtren.',
+    'browser.noResults': 'Inga voteringar matchar filtren.',
     'browser.allMatch': 'Planen stämmer för alla partier',
     'browser.missTip': 'Partier vars plan pekade åt ett annat håll än rösten',
     'browser.missTipX': 'Planen tog uttryckligen ställning i sakfrågan — partiet röstade ändå åt andra hållet',
@@ -267,7 +271,7 @@ export const ui = {
     'month.lede': 'Alla {n} voteringar i sakfrågan i riksdagen under {month}, med varje partis egen plan mot hur partiet röstade.',
     'month.prev': 'Föregående månad',
     'month.next': 'Nästa månad',
-    'month.browse': 'Filtrera månaden i ärendesöket',
+    'month.browse': 'Filtrera månaden bland voteringarna',
     // Inbäddningsbara widgeten (/embed/<id>/, ?v=short för den korta). Planen är
     // AI-läsningen av partiets egna dokument — sägs ut i foten på varje widget,
     // eftersom en inbäddning lämnar sammanhanget som förklarar det.
@@ -374,6 +378,28 @@ export const ui = {
     'stance.short.avvisar': 'avvisar motförslaget',
     'stance.label': 'Planens ståndpunkt',
     'stance.impliesVote': 'planen pekar mot',
+    // ── Mandatperioder, ämnen och beslut ────────────────────────────────
+    // Delade etiketter. Löptext som bara en sida använder står på sidan.
+    'term.label': 'Mandatperiod',
+    'term.open': 'pågår',
+    'term.closed': 'avslutad',
+    'term.noVotes': 'Inga analyserade voteringar ännu',
+    'term.switchTip': 'Samma sida för en annan mandatperiod. Siffror räknas aldrig ihop över mandatperioder.',
+    'role.government': 'Regeringsparti',
+    'role.support': 'Stödparti',
+    'role.opposition': 'Oppositionsparti',
+    'kind.budget': 'Budget',
+    'kind.proposition': 'Regeringsförslag',
+    'kind.skrivelse': 'Regeringens skrivelse',
+    'kind.motion': 'Motioner',
+    'kind.other': 'Övrigt',
+    'topic.title': 'Ämnen',
+    'decision.inBrief': 'Beslutet i korthet',
+    'decision.inBriefSrc': 'Riksdagens egen sammanfattning',
+    'decision.votesIn': 'Voteringarna i beslutet',
+    'decision.open': 'Hela beslutet',
+    'decision.partOf': 'Del av beslutet',
+    'seats.majority': 'Majoritet {n}',
     'footer.license': 'Öppen forskningsdata och kod (MIT).',
     'footer.builtby': 'Byggt av',
   },
@@ -396,7 +422,9 @@ export const ui = {
     'meta.desc.about': 'How the project works: sources, method, the prompt the agents receive, known limitations, and the full dataset as open data.',
     'nav.langLabel': 'Language',
     'nav.langSwitch': 'Switch language to',
-    'nav.cases': 'Cases',
+    'nav.cases': 'Votes',
+    'nav.topics': 'Topics',
+    'nav.terms': 'Terms',
     'nav.parties': 'Parties',
     'nav.documents': 'Documents',
     'nav.analysis': 'Analysis',
@@ -411,7 +439,7 @@ export const ui = {
     'analysis.matrixAiNote':
       'Share of divisions where two parties\' document-grounded positions coincided. Corner mark = at least 10 percentage points away from the real table. There is no absence here: every party has a plan for every division, so the denominator is all of them.',
     'analysis.defeats': 'Government-side defeats',
-    'analysis.defeatsNote': 'Divisions where M, KD and L shared a line and the chamber decided the other way.',
+    'analysis.defeatsNote': 'Divisions where {gov} shared a line and the chamber decided the other way.',
     'analysis.dissenters': 'Most deviations from the party line',
     'analysis.dissents': 'Deviations',
     'analysis.votesCast': 'Votes cast',
@@ -444,10 +472,10 @@ export const ui = {
     'flip.soloShort': 'alone',
     'flip.soloTip': 'This party\'s own commitments would have been enough to reverse the decision, with no other party changing its vote.',
     'flip.perPartyNote':
-      'One decision can be carried by several parties at once, so the "reversed the decision" column sums to more than the number of reversals. The governing parties dominate for the same reason as everywhere else in this measurement: they are read against their own manifestos, not against Tidöavtalet.',
+      'One decision can be carried by several parties at once, so the "reversed the decision" column sums to more than the number of reversals. The governing parties dominate for the same reason as everywhere else in this measurement: they are read against their own manifestos, not against {agreement}.',
     'flip.casesTitle': 'The divisions',
     'flip.casesNote': 'Showing the {shown} most recent of {n}.',
-    'flip.browseAll': 'See all in the case browser →',
+    'flip.browseAll': 'See all of them among the votes →',
     'flip.caveat':
       'This is arithmetic, not a prediction. It shows what the chamber\'s numbers would have been had every explicit commitment been kept — not what would have happened politically. Had the parties voted differently, the committee would likely have written a different proposal, other parties would have reacted, and the negotiations would have looked different. Read the rows as questions about individual commitments, not as an alternative term of parliament.',
     'flip.caseFlips': 'The decision would have gone the other way',
@@ -486,7 +514,7 @@ export const ui = {
     'coalition.baselineNote':
       'With the committee = the share of divisions where the party voted Ja, for the committee’s proposal. With its own plan = the share where its vote matched the side its own documents point to. The difference is the second minus the first: negative means the party followed the committee more often than its own plan.',
     'coalition.govNote':
-      'M, KD and L are read against their own manifestos and party programmes, not against the Tidö agreement. That they voted with the committee in over 99% of divisions while their own plans often point elsewhere is therefore not an error in the measurement — it is the result. The difference is what the coalition deal carries, not the party programme.',
+      '{gov} are read against their own manifestos and party programmes, not against {agreement}. That the governing parties voted with the committee almost every time while their own plans often point elsewhere is therefore not an error in the measurement — it is the result. The difference is what governing together carries, not the party programme.',
     'coalition.overrideTitle': 'When the coalition outweighs a party’s own documents',
     'coalition.overrideIntro':
       'Divisions where the party’s own documents explicitly imply voting against the committee — yet it voted Ja anyway. Split by whether the party moved the reservation itself.',
@@ -513,11 +541,11 @@ export const ui = {
     'nav.method': 'Methodology',
     'nav.data': 'Data',
     'nav.about': 'About',
-    'footer.about': 'An open, politically unaffiliated research project linking each party’s own election manifesto and party programme to how it voted in the Riksdag 2022–2026 — and showing where the two part ways.',
+    'footer.about': 'An open, politically unaffiliated research project linking each party’s own election manifesto and party programme to how it voted in the Riksdag, one parliamentary term at a time — and showing where the two part ways.',
     'footer.sources': 'Sources',
     'footer.open': 'Open',
     'home.intro':
-      'Every substantive vote in the Swedish Riksdag 2022–2026, linked to what each party’s own election manifesto and party programme say about the question. For each vote and party, an AI agent reads that party’s documents — and no one else’s — takes a stance on what the counter-proposal demands, and quotes the passages that stance rests on word for word. Every quote links to its line in the document. Where a party’s own text points one way and its vote went the other, the site flags it. Bloc documents such as the Tidö agreement and budget motions are deliberately left out: each party is measured against its own plan alone.',
+      'Every substantive vote in the Swedish Riksdag, linked to what each party’s own election manifesto and party programme say about the question. For each vote and party, an AI agent reads that party’s documents — and no one else’s — takes a stance on what the counter-proposal demands, and quotes the passages that stance rests on word for word. Every quote links to its line in the document. Where a party’s own text points one way and its vote went the other, the site flags it. Bloc documents such as the Tidö agreement and budget motions are deliberately left out: each party is measured against its own plan alone.',
     'home.disclaimer':
       'Not a prediction: the AI is never asked how the party voted and never told the outcome. It reports what the party’s own text supports — the divergence from the real vote is the result. If the model remembered the outcomes, that would pull its readings toward the real votes and show fewer divergences, not more. The project is politically unaffiliated.',
     'home.gapByParty': 'How often did parties vote against their own plan?',
@@ -528,7 +556,7 @@ export const ui = {
     'home.tabAll': 'All decisions read',
     'home.gapHeadline': 'of votes carrying an explicit commitment in the plan went against that commitment',
     'home.tiers': 'Evidence tiers',
-    'home.kicker': 'The Riksdag 2022–2026',
+    'home.kicker': 'The Swedish Riksdag',
     'home.secBrowse': 'Explore',
     'home.secParties': 'By party',
     'home.latest': 'Latest cases',
@@ -537,7 +565,7 @@ export const ui = {
     'home.timeline': 'Navigate by time',
     'home.timelineNote': 'Each cell is a month: number of votes, coloured by how often parties’ votes followed their own plan (green = follows the plan). Click for that month’s cases.',
     'home.cases': 'cases',
-    'home.search': 'Search cases',
+    'home.search': 'Search for a vote',
     'home.searchBtn': 'Search',
     'home.forJournalists': 'Journalist',
     'home.forJournalistsTitle': 'Where do parties break from the plan?',
@@ -605,9 +633,9 @@ export const ui = {
     'case.notTranslated': 'This case has not been translated yet — the texts below are shown in the original Swedish.',
     'case.originalSv': 'Original (Swedish)',
     'case.translatedQuote': 'translation',
-    'browser.title': 'All cases',
-    'case.open': 'Open the case',
-    'browser.search': 'Search cases…',
+    'browser.title': 'All votes',
+    'case.open': 'Open the vote',
+    'browser.search': 'Search a vote or a topic…',
     'browser.filter.all': 'All',
     'browser.filter.allAreas': 'All topics',
     'browser.filter.allMonths': 'All months',
@@ -630,10 +658,10 @@ export const ui = {
     'browser.flipTip': 'The chamber\'s decision would have gone the other way had the explicit commitments been kept',
     'browser.showing': 'Showing',
     'browser.of': 'of',
-    'browser.cases': 'cases',
+    'browser.cases': 'votes',
     'browser.prev': 'Previous',
     'browser.next': 'Next',
-    'browser.noResults': 'No cases match the filters.',
+    'browser.noResults': 'No votes match the filters.',
     'browser.allMatch': 'The plan matches every party',
     'browser.missTip': 'Parties whose own plan pointed the other way from their vote',
     'browser.missTipX': 'The plan took an explicit position on the substance — the party still voted the other way',
@@ -643,7 +671,7 @@ export const ui = {
     'month.lede': 'All {n} substantive votes in the Riksdag in {month}, each with every party’s own plan set against how it voted.',
     'month.prev': 'Previous month',
     'month.next': 'Next month',
-    'month.browse': 'Filter this month in the case browser',
+    'month.browse': 'Filter this month among the votes',
     'embed.plan': 'Plan',
     'embed.planTip': 'What the party’s own manifesto and programme point to, as read by an AI',
     'embed.vote': 'Vote',
@@ -736,6 +764,27 @@ export const ui = {
     'stance.short.avvisar': 'rejects counter-proposal',
     'stance.label': 'The plan\'s stance',
     'stance.impliesVote': 'the plan points to',
+    // ── Terms, topics and decisions ─────────────────────────────────────
+    'term.label': 'Parliamentary term',
+    'term.open': 'running',
+    'term.closed': 'closed',
+    'term.noVotes': 'No analysed votes yet',
+    'term.switchTip': 'The same page for another term. Figures are never pooled across terms.',
+    'role.government': 'Governing party',
+    'role.support': 'Support party',
+    'role.opposition': 'Opposition party',
+    'kind.budget': 'Budget',
+    'kind.proposition': 'Government bill',
+    'kind.skrivelse': 'Government report',
+    'kind.motion': 'Motions',
+    'kind.other': 'Other',
+    'topic.title': 'Topics',
+    'decision.inBrief': 'The decision in brief',
+    'decision.inBriefSrc': 'The Riksdag’s own summary',
+    'decision.votesIn': 'The votes in this decision',
+    'decision.open': 'The whole decision',
+    'decision.partOf': 'Part of the decision',
+    'seats.majority': 'Majority {n}',
     'footer.license': 'Open research data and code (MIT).',
     'footer.builtby': 'Built by',
   },
@@ -754,6 +803,9 @@ const SLUG_PAIRS: [string, string][] = [
   // listed above '/fall/manad/' would turn a month page into /cases/manad/.
   ['/fall/manad/', '/cases/month/'],
   ['/fall/', '/cases/'],
+  ['/beslut/', '/decisions/'],
+  ['/amne/', '/topics/'],
+  ['/mandatperiod/', '/terms/'],
   ['/om/', '/about/'],
   ['/metod/', '/methodology/'],
   ['/dokument/', '/documents/'],
@@ -761,13 +813,39 @@ const SLUG_PAIRS: [string, string][] = [
   ['/parti/', '/parties/'],
 ];
 
+/** A topic page's slug is localised too (`/amne/utbildning/` ↔
+ *  `/topics/education/`), so the segment after the prefix goes through the topic
+ *  table as well. Everything after it — the term id — is language-neutral. */
+function swapTopic(rest: string, to: Lang): string {
+  const i = rest.indexOf('/');
+  const seg = i < 0 ? rest : rest.slice(0, i);
+  return seg ? topicSlugTo(to, seg) + (i < 0 ? '' : rest.slice(i)) : rest;
+}
+
 /** Language-local path (without base/locale prefix) for a canonical sv path. */
 export function localizedSlugs(lang: Lang, canonicalPath: string): string {
   if (lang === 'sv') return canonicalPath;
   for (const [sv, en] of SLUG_PAIRS) {
-    if (canonicalPath.startsWith(sv)) return en + canonicalPath.slice(sv.length);
+    if (canonicalPath.startsWith(sv)) {
+      const rest = canonicalPath.slice(sv.length);
+      return en + (sv === '/amne/' ? swapTopic(rest, 'en') : rest);
+    }
   }
   return canonicalPath;
+}
+
+/** The inverse: an English path (no `/en` prefix) back to its canonical Swedish
+ *  one. The sitemap builds its hreflang pairs through this, so it lives beside
+ *  the table it inverts rather than as a second list in astro.config.mjs — the
+ *  copy there once had to be remembered every time a route was added. */
+export function canonicalSlugs(enPath: string): string {
+  for (const [sv, en] of SLUG_PAIRS) {
+    if (enPath.startsWith(en)) {
+      const rest = enPath.slice(en.length);
+      return sv + (sv === '/amne/' ? swapTopic(rest, 'sv') : rest);
+    }
+  }
+  return enPath;
 }
 
 /** First non-empty candidate, collapsed and cut to a meta-description length.

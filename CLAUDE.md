@@ -11,7 +11,7 @@ repo root via `wrangler.toml`; the Python pipeline never runs in the cloud build
   `wrangler`'s custom build (`cd site && npm ci && npm run build`) under **dash**,
   so anything bash-only fails the deploy with `Illegal option -o pipefail` and
   exit 2 — `/bin/sh` on macOS is bash in posix mode and will not reproduce it.
-  Astro logs one route line per page (~7,700 lines) and offers no config knob to
+  Astro logs one route line per page (~12,300 lines) and offers no config knob to
   stop it: `logLevel` is absent from its schema and comes only from the
   `--verbose`/`--silent` flags. If the log ever needs quieting, filter at the
   call site (`npm run build | sed '/├─/d'`) rather than inside the script.
@@ -23,6 +23,114 @@ repo root via `wrangler.toml`; the Python pipeline never runs in the cloud build
   full-v3 or earlier. Tests that assert version-specific *rendering* must pin their
   version rather than ride the default (see `P5` in `tests/test_promptgen.py`); the
   leakage guards deliberately ride the default so they always cover the live one.
+
+---
+
+## Parliamentary terms — one registry, no pooled numbers
+
+The site covers more than one Riksdag: 2022–2026 is closed and analysed, 2026–2030
+is running with no analysed votes yet, 2018–2022 is planned. Four rules, decided:
+
+- **Nothing is pooled across an election.** Every rate, ranking and aggregate is
+  computed inside one term. Side by side is fine; a pooled rate is not.
+- **A vote belongs to a term by its riksmöte**, never by its date.
+- **Roles follow the date of the vote.** Government / support / opposition is read
+  off the government in office that day — caretaker periods included — not off the
+  term. Kristersson I governed the first weeks of the 2026–2030 Riksdag.
+- **One run per term**, same model and prompt, so a difference between terms is the
+  parties and not the instrument.
+
+`pipeline/aidag/terms.py` is the single source of truth: per term the riksmöten,
+election, seats, manifesto year, run and status, plus one date-ordered list of
+governments. `export-site` writes it to `site/src/data/terms.json`, and
+`site/src/lib/terms.ts` reads nothing else about terms. `uv run aidag export-terms`
+rewrites that file alone — a government taking office changes no vote. `default` is
+what a term-less URL renders and stays 2022–2026 until the running term has enough
+votes to be worth opening on; `current` is the open term.
+
+`tests/test_terms.py` pins the older constants (`build_kb.GOVERNMENTS`,
+`PARTIES[..]["bloc"]`, `analytics.GOV`, `TIDO_*`) to the registry until the pipeline
+reads it directly, and `site/tests/terms.test.mjs` holds the TypeScript date logic to
+the same examples — two implementations of one registry that must not drift.
+
+Aggregates live in `site/src/data/aggregates/<term>/`, and `getAggregate(name, term)`
+takes the term as a required argument: a call without one throws at build. A JSON
+left directly under `aggregates/` fails the site suite, because a term-less aggregate
+is a pooled one.
+
+**`export-site` publishes one term per run.** It refuses a `cases.parquet` holding
+riksmöten outside the run's term — and it empties `site/src/data/cases/` before it
+writes, so exporting a second term today would delete the first. Making the export
+additive is the open pipeline work; see `docs/plans/multiterm-ui.md`.
+
+### Votes, decisions, and what kind of decision
+
+A reader does not think in voteringar. The Riksdag decides a *betänkande*, and the
+votes are the contested points inside it — 2,568 votes in 883 reports.
+`site/src/lib/votes.ts` groups them at build time into `Decision`, and every list on
+the site that is not the search itself is a list of decisions. Chamber totals are
+counted from the per-seat array, which includes members sitting outside every party
+group; summing the eight party rows turns a 148–147 result into a tie.
+
+**A decision's kind is read off the documents on the table**, from
+`site/src/data/index/decisions.json`. Two shorter routes were taken first, and both
+were wrong in a way nothing raised:
+
+- *The strongest `meta.type` among its votes.* That field says what each **vote** was
+  about, and the votes in a report on a government bill are mostly on the
+  opposition's counter-motions — the bill itself often passes without a division. 173
+  bill and budget reports came out as "motions", among them ones whose own summary
+  opens "Riksdagen sa ja till regeringens förslag".
+- *The `references` list on the case.* `build_cases.extract_references()` stops at 20
+  with the motions listed first, and 355 of the 883 reports treat more than that —
+  so the one proposition falls off the end. 18 bills and 29 government communications
+  were still missing. (`corpus._references_by_case` avoids the same list for the same
+  reason.)
+
+`export_site.decision_documents()` counts the list in full from
+`data/raw/dokumentstatus/`. That tree is local-only: where the directory is absent the
+committed file is left alone and the command says so, while one missing report inside
+a directory that *is* there fails the export. A `skrivelse` shares `ref_dok_typ: prop`
+with a bill and only the document name tells them apart. Budget reports are told
+apart by title, since the budget bill is a proposition like any other.
+
+```sh
+uv run aidag export-decision-docs     # index/decisions.json alone; also part of export-site
+```
+
+The site suite checks the result against a source the rule never reads: no decision
+typed as motions, government report or other may carry a summary that says
+"Riksdagen sa ja till regeringens förslag". 2022–2026 divides 320 bills / 40 budget /
+123 government reports / 394 motions / 6 other, pinned because the term is closed.
+
+### Routes
+
+| Swedish (canonical) | English | |
+|---|---|---|
+| `/` | `/en/` | the sitting Riksdag, latest decisions, entry points |
+| `/fall/` | `/en/cases/` | vote browser — term picker, grouped by decision |
+| `/fall/<id>/` | `/en/cases/<id>/` | one vote |
+| `/beslut/<dok_id>/` | `/en/decisions/<dok_id>/` | one report and its votes |
+| `/amne/` · `/amne/<slug>/<term>/` | `/en/topics/…` | topics, one term at a time |
+| `/parti/` · `/parti/<code>/` | `/en/parties/…` | the parties now; a party across terms |
+| `/parti/<code>/<term>/` | `/en/parties/<code>/<term>/` | a party's full record for one term |
+| `/mandatperiod/` · `/mandatperiod/<term>/` | `/en/terms/…` | a Riksdag: seats, government, what it voted on |
+| `/analys/<term>/` | `/en/analysis/<term>/` | the comparative analysis of one term |
+
+- `/analys/` (term-less) renders the default term and declares `/analys/<default>/`
+  as its canonical, so `astro.config.mjs` filters it out of the sitemap — a listed URL
+  that points away from itself is the same contradiction as a listed `noindex`.
+- Topic slugs differ by language (`/amne/utbildning/…` ↔ `/en/topics/education/…`) and
+  live in `site/src/lib/topics.ts`. `SLUG_PAIRS` in `i18n/ui.ts` translates the section
+  *and* the topic, and the sitemap builds its hreflang pairs through `canonicalSlugs`
+  from that same table — the hand-kept copy in `astro.config.mjs` is gone. A policy
+  area with no slug has no page in either language; the site suite fails on one.
+- The vote browser fetches `/data/votes/<term>.<lang>.json`, an Astro endpoint built
+  from `votes.ts` (~1 MB per term and language). `public/data/cases-index.json` is no
+  longer fetched by any page **but is linked from `/om/` as open data** — it stays.
+- Page-specific prose is written inline per language (`sv ? '…' : '…'`). Only labels
+  shared across pages go in `ui.ts`, whose test demands key parity and no Swedish
+  left in an English value.
 
 ---
 

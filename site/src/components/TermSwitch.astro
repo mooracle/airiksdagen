@@ -1,0 +1,62 @@
+---
+/**
+ * Switches a term-scoped page to the same page for another term.
+ *
+ * Every figure on such a page is computed inside one term, so the control that
+ * changes the term sits at the top of it and names the term in full. A term the
+ * page does not exist for (the sitting Riksdag before its first analysed votes)
+ * is shown and disabled rather than left out: a reader should see that it
+ * exists and why there is nothing to open yet.
+ */
+import { listTermsNewestFirst, termLabel } from '../lib/terms';
+import { useTranslations, localePath, type Lang } from '../i18n/ui';
+
+interface Props {
+  lang: Lang;
+  /** the term this page shows */
+  current: string;
+  /** canonical (Swedish) path of this page for a term, or null when it has none */
+  hrefFor: (termId: string) => string | null;
+}
+const { lang, current, hrefFor } = Astro.props;
+const t = useTranslations(lang);
+const terms = listTermsNewestFirst();
+---
+<nav class="termswitch" aria-label={t('term.label')} title={t('term.switchTip')}>
+  <span class="ts-lbl">{t('term.label')}</span>
+  {terms.map((term) => {
+    const href = hrefFor(term.id);
+    const state = term.status === 'open' ? t('term.open') : null;
+    return term.id === current ? (
+      <span class="ts-opt" aria-current="true">{termLabel(term.id)}{state && <small>{state}</small>}</span>
+    ) : href ? (
+      <a class="ts-opt" href={localePath(lang, href)}>{termLabel(term.id)}{state && <small>{state}</small>}</a>
+    ) : (
+      <span class="ts-opt" aria-disabled="true" title={t('term.noVotes')}>
+        {termLabel(term.id)}<small>{t('term.noVotes').toLowerCase()}</small>
+      </span>
+    );
+  })}
+</nav>
+
+<style>
+  .termswitch {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem;
+    margin: 0.2rem 0 1.1rem; max-width: none;
+  }
+  .ts-lbl {
+    font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--muted); margin-right: 0.25rem;
+  }
+  .ts-opt {
+    display: inline-flex; align-items: baseline; gap: 0.4rem;
+    padding: 0.3rem 0.8rem; border: 1px solid var(--line); border-radius: 999px;
+    background: var(--panel); font-size: 0.9rem; font-weight: 600; color: var(--ink-2);
+    text-decoration: none; font-variant-numeric: tabular-nums;
+  }
+  .ts-opt small { font-size: 0.74rem; font-weight: 500; color: var(--muted); }
+  a.ts-opt:hover { border-color: var(--accent); color: var(--accent-ink); }
+  .ts-opt[aria-current] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .ts-opt[aria-current] small { color: var(--on-ink-2); }
+  .ts-opt[aria-disabled] { background: none; border-style: dashed; color: var(--muted); font-weight: 500; cursor: default; }
+</style>

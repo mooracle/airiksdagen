@@ -127,6 +127,34 @@ def export_site(run_id: str = typer.Option(None, "--run-id", help="Omit to expor
     run(run_id=run_id)
 
 
+@app.command("export-terms")
+def export_terms() -> None:
+    """Write the term registry (aidag.terms) to site/src/data/terms.json.
+
+    Part of `export-site`, and available alone because the registry changes
+    without the votes changing: a government takes office, the default term
+    moves. Needs no parquet and no run.
+    """
+    from aidag.export_site import export_terms as run
+
+    run()
+    typer.echo("wrote site/src/data/terms.json")
+
+
+@app.command("export-decision-docs")
+def export_decision_docs() -> None:
+    """Write site/src/data/index/decisions.json — the documents each report treats.
+
+    Part of `export-site`, and available alone: it reads the raw dokumentstatus
+    files and cases.parquet, needs no run, and rewrites no case file.
+    """
+    from aidag.export_site import export_decision_docs as run
+
+    n = run()
+    if n is not None:
+        typer.echo(f"wrote site/src/data/index/decisions.json ({n} reports)")
+
+
 @app.command("agent-prepare")
 def agent_prepare(
     run_id: str = typer.Option(..., "--run-id"),

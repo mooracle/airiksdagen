@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { casingLexicon, stripInvisible, type CasingLexicon, type CorpusBlockFile } from './doctext';
 import type { AnchorSummary } from './anchors';
+import { defaultTerm, termOfRm } from './terms';
 
 // process.cwd() is the site/ project root both in `astro dev` and `astro build`
 // (import.meta.url would point into dist/.prerender after bundling).
@@ -245,10 +246,29 @@ function readJson<T>(rel: string): T {
 
 export const getMeta = (): Meta => readJson<Meta>('meta.json');
 export const getIndex = (): IndexRow[] => readJson<IndexRow[]>('index/cases-index.json');
+
+/** How many documents of each kind a report treats — `prop` (proposition),
+ *  `skr` (regeringens skrivelse), `mot` (motions), `frsrdg` (a submission from a
+ *  Riksdag body). Keyed by the report's dok_id and exported from the raw
+ *  dokumentstatus, because the `references` list on a case stops at 20. */
+export type DecisionDocs = Partial<Record<'prop' | 'skr' | 'mot' | 'frsrdg', number>>;
+export const getDecisionDocs = (): Record<string, DecisionDocs> =>
+  readJson<Record<string, DecisionDocs>>('index/decisions.json');
 export const getCase = (id: string): CaseData => readJson<CaseData>(`cases/${id}.json`);
 
-export function getAggregate<T>(name: string): T | null {
-  const p = path.join(DATA_DIR, 'aggregates', `${name}.json`);
+/**
+ * One aggregate of ONE term, or null when that term has none.
+ *
+ * The term is a required argument, not a default. Every aggregate is a rate or a
+ * ranking computed inside one parliamentary term, and the plan a party is read
+ * against changes at each election — so there is no meaningful "the" gap, only
+ * the gap of a term. A caller that could omit it would be a caller that can
+ * print one term's figure under another term's heading. Null is the ordinary
+ * answer for a term whose votes are not analysed yet (the sitting Riksdag, for
+ * its first months), and every page has to render that case.
+ */
+export function getAggregate<T>(name: string, term: string): T | null {
+  const p = path.join(DATA_DIR, 'aggregates', term, `${name}.json`);
   return fs.existsSync(p) ? (JSON.parse(fs.readFileSync(p, 'utf-8')) as T) : null;
 }
 
@@ -487,8 +507,15 @@ export function citationDocSlug(
   party: string,
   document: string,
   voteDate?: string,
+  rm?: string,
 ): string | null {
-  if (document === 'valmanifest') return `valmanifest-2022-${party.toLowerCase()}`;
+  // The manifesto is the one a party stood on at the election that seated the
+  // Riksdag casting the vote — a fact of the term, so it is read off the vote's
+  // riksmöte and never off its date. Without one, the default term's.
+  if (document === 'valmanifest') {
+    const year = (rm ? termOfRm(rm) : defaultTerm()).manifesto_year;
+    return `valmanifest-${year}-${party.toLowerCase()}`;
+  }
   if (document === 'tidoavtalet') return 'tidoavtalet-2022';
   if (document === 'partiprogram') {
     if (!voteDate) return null;

@@ -1,0 +1,94 @@
+---
+/**
+ * The parliamentary terms the site covers: /mandatperiod/.
+ *
+ * One card per term, newest first, each with its own numbers. Terms sit side by
+ * side here and are never added together — the page exists partly to make that
+ * boundary visible.
+ */
+import Base from '../layouts/Base.astro';
+import PartyBadge from '../components/PartyBadge.astro';
+import { getMeta, getAggregate } from '../lib/data';
+import { formedGovernment, listTermsNewestFirst, seatsOf, termLabel } from '../lib/terms';
+import { decisionsOfTerm, votesOfTerm } from '../lib/votes';
+import { dateLong, joinList, nfmt } from '../lib/format';
+import { useTranslations, localePath, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = useTranslations(lang);
+const sv = lang === 'sv';
+const meta = getMeta();
+const terms = listTermsNewestFirst().map((term) => {
+  const votes = votesOfTerm(term.id).length;
+  return {
+    term,
+    gov: formedGovernment(term),
+    votes,
+    decisions: decisionsOfTerm(term.id).length,
+    gap: votes ? getAggregate<{ headline: { n: number; gap_rate: number | null } }>('gap', term.id)?.headline ?? null : null,
+  };
+});
+const lede = sv
+  ? 'En mandatperiod är de fyra riksmötena mellan två val. Allt på sajten räknas inom en mandatperiod: partierna mäts mot det valmanifest de gick till val på, och regering och opposition är de som gällde då.'
+  : 'A parliamentary term is the four parliamentary years between two elections. Everything on this site is computed inside one term: each party is read against the manifesto it stood on, and government and opposition are the ones of that time.';
+---
+
+<Base lang={lang} title={t('nav.terms')} description={lede} path="/mandatperiod/">
+  <p class="eyebrow">{t('home.kicker')}</p>
+  <h1>{t('nav.terms')}</h1>
+  <p class="lede">{lede}</p>
+
+  <div class="tlist">
+    {terms.map(({ term, gov, votes, decisions, gap }) => (
+      <a class="card tcard" href={localePath(lang, `/mandatperiod/${term.id}/`)}>
+        <p class="t-head">
+          <span class="t-name">{termLabel(term.id)}</span>
+          <span class="t-state" data-open={term.status === 'open' ? '' : undefined}>{term.status === 'open' ? t('term.open') : t('term.closed')}</span>
+        </p>
+        <p class="t-line">{sv ? `Val ${dateLong(lang, term.election)}` : `Election ${dateLong(lang, term.election)}`}</p>
+        {gov && (
+          <p class="t-gov">
+            {gov.coalition.map((p) => <PartyBadge code={p} parties={meta.parties} size={20} />)}
+            <span>
+              {sv ? `Regeringen ${gov.name}` : `The ${gov.name} government`} — {joinList(lang, gov.coalition)},
+              {' '}{seatsOf(term, gov.coalition)} {sv ? 'mandat' : 'seats'}
+              {gov.support.length > 0 && (sv ? `, med stöd av ${joinList(lang, gov.support)}` : `, supported by ${joinList(lang, gov.support)}`)}
+            </span>
+          </p>
+        )}
+        {votes > 0 ? (
+          <p class="t-nums">
+            <span><b>{nfmt(lang, decisions)}</b> {sv ? 'beslut' : 'decisions'}</span>
+            <span><b>{nfmt(lang, votes)}</b> {sv ? 'voteringar' : 'votes'}</span>
+            {gap?.gap_rate != null && (
+              <span title={t('home.gapHeadline')}><b>{(gap.gap_rate * 100).toFixed(0)}%</b> {sv ? 'brutna uttryckliga åtaganden' : 'explicit commitments broken'}</span>
+            )}
+          </p>
+        ) : (
+          <p class="t-nums muted">{t('term.noVotes')}</p>
+        )}
+        <span class="cta">{sv ? 'Öppna mandatperioden' : 'Open the term'} →</span>
+      </a>
+    ))}
+  </div>
+
+  <style>
+    .tlist { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); max-width: 68rem; margin-top: 1.4rem; }
+    .tcard { margin: 0; text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 0.5rem; }
+    .tcard p { margin: 0; }
+    .t-head { display: flex; align-items: baseline; gap: 0.7rem; }
+    .t-name { font-family: var(--display); font-size: 2rem; font-weight: 700; line-height: 1.1; }
+    .t-state {
+      font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em;
+      color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0.05rem 0.5rem;
+    }
+    .t-state[data-open] { color: #1d5c2f; border-color: #b9d9c0; background: #eef7f0; }
+    .t-line { color: var(--muted); font-size: 0.9rem; }
+    .t-gov { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; font-size: 0.94rem; color: var(--ink-2); }
+    .t-gov > span:last-child { flex-basis: 100%; }
+    .t-nums { display: flex; flex-wrap: wrap; gap: 0.3rem 1.3rem; font-size: 0.92rem; padding-top: 0.6rem; border-top: 1px solid var(--line-soft); }
+    .t-nums b { font-family: var(--display); font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+    .cta { margin-top: auto; padding-top: 0.4rem; font-size: 0.9rem; font-weight: 600; color: var(--accent-ink); }
+  </style>
+</Base>

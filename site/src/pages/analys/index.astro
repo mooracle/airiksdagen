@@ -1,0 +1,10 @@
+---
+// The term-less address. It renders the default term's analysis and declares
+// the termed URL as canonical (Analysis passes `/analys/<term>/` as its path),
+// so links and #anchors that predate terms keep working and the day the default
+// moves, nothing here changes but one line in the registry.
+import Analysis from '../../pageviews/Analysis.astro';
+import { defaultTerm } from '../../lib/terms';
+---
+
+<Analysis lang="sv" term={defaultTerm().id} />

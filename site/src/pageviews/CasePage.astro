@@ -3,7 +3,12 @@ import Base from '../layouts/Base.astro';
 import ConfidenceMeter from '../components/ConfidenceMeter.astro';
 import Hemicycle from '../components/Hemicycle.astro';
 import PartyBadge from '../components/PartyBadge.astro';
+import VoteBar from '../components/VoteBar.astro';
 import { getMeta, citationDocSlug, quoteFragment, type CaseData } from '../lib/data';
+import { governmentAt, isCaretaker, termLabel, termOfRm } from '../lib/terms';
+import { getDecision, getVote } from '../lib/votes';
+import { topicSlug } from '../lib/topics';
+import { count, joinList } from '../lib/format';
 import { useTranslations, localePath, metaDescription, type Lang } from '../i18n/ui';
 
 interface Props { lang: Lang; caseData: CaseData }
@@ -82,8 +87,32 @@ const metaDesc = metaDescription([decisionText, atStake, subject, sammanfattning
 const pageTitle = `${subject || rubrik} · ${c.rm}:${c.beteckning} p.${c.punkt}`;
 const aiEn = (code: string) => (lang === 'en' ? c.ai[code]?.en ?? null : null);
 
+// Where this vote sits: its term (by riksmöte), the decision it is one point
+// of, the chamber's result in figures, and the government of that day — the
+// four things a reader arriving from a search engine does not have.
+const term = termOfRm(c.rm);
+const tLabel = termLabel(term.id);
+const decision = getDecision(c.dok_id);
+const row = getVote(c.votering_id);
+const siblings = decision?.votes ?? [];
+const sibAt = siblings.findIndex((v) => v.id === c.votering_id);
+const prevVote = sibAt > 0 ? siblings[sibAt - 1] : null;
+const nextVote = sibAt >= 0 && sibAt < siblings.length - 1 ? siblings[sibAt + 1] : null;
+const gov = governmentAt(c.datum);
+const govLine = lang === 'sv'
+  ? `Regering vid voteringen: ${gov.name} (${joinList(lang, gov.coalition)})${gov.support.length ? `, med stöd av ${joinList(lang, gov.support)}` : ''}${isCaretaker(c.datum) ? ' — övergångsregering' : ''}.`
+  : `Government at the time: ${gov.name} (${joinList(lang, gov.coalition)})${gov.support.length ? `, supported by ${joinList(lang, gov.support)}` : ''}${isCaretaker(c.datum) ? ' — as a caretaker government' : ''}.`;
+const outcomeText = row
+  ? (row.outcome === 'Ja' ? t('embed.adopted').replace('{a}', String(row.ja)).replace('{b}', String(row.nej))
+    : row.outcome === 'Nej' ? t('embed.rejected').replace('{a}', String(row.nej)).replace('{b}', String(row.ja))
+    : t('embed.tied').replace('{a}', String(row.ja)).replace('{b}', String(row.nej)))
+  : null;
+const topicHref = cmeta && topicSlug(cmeta.policy_area)
+  ? localePath(lang, `/amne/${topicSlug(cmeta.policy_area)}/${term.id}/`)
+  : null;
+
 const docLabel: Record<string, string> = {
-  valmanifest: lang === 'sv' ? 'valmanifest 2022' : '2022 manifesto',
+  valmanifest: lang === 'sv' ? `valmanifest ${term.manifesto_year}` : `${term.manifesto_year} manifesto`,
   partiprogram: lang === 'sv' ? 'partiprogram' : 'party programme',
   tidoavtalet: 'Tidöavtalet',
 };
@@ -92,7 +121,7 @@ const docsBase = localePath(lang, '/dokument/');
 
 function citationHref(party: string, document: string, quote: string): string | null {
   if (!quote?.trim()) return null;  // unverifiable quotes are blanked — no text fragment to deep-link
-  const slug = citationDocSlug(party, document, c.datum);
+  const slug = citationDocSlug(party, document, c.datum, c.rm);
   if (!slug) return null;
   return `${docsBase}${slug}/#:~:text=${quoteFragment(quote)}`;
 }
@@ -135,7 +164,7 @@ const docRefs = partyOrder
     party: p,
     docs: [...new Set(c.ai[p].citations.map((cit) => cit.document))].map((d) => ({
       document: d,
-      slug: citationDocSlug(p, d, c.datum),
+      slug: citationDocSlug(p, d, c.datum, c.rm),
     })),
   }))
   .filter((r) => r.docs.length > 0);
@@ -204,7 +233,10 @@ const caseJsonLd = {
     <a class="chip datechip" href={localePath(lang, `/fall/manad/${c.datum.slice(0, 7)}/`)}>{c.datum}</a>
     <span class="chip">{c.rm}:{c.beteckning} · p.{c.punkt}</span>
     <span class="chip">{c.utskott}</span>
-    {topicLabel && <span class="chip topic">{topicLabel}</span>}
+    {topicLabel && (topicHref
+      ? <a class="chip topic datechip" href={topicHref}>{topicLabel}</a>
+      : <span class="chip topic">{topicLabel}</span>)}
+    <a class="chip datechip" href={localePath(lang, `/mandatperiod/${term.id}/`)}>{lang === 'sv' ? `Riksdagen ${tLabel}` : `The Riksdag ${tLabel}`}</a>
   </p>
   <h1>{rubrik}</h1>
   {/* the metadata subject supersedes the raw betänkande title as the deck;
@@ -216,6 +248,29 @@ const caseJsonLd = {
   )}
   {lang === 'en' && (
     <p class="muted mtnote">{c.en ? t('case.mtNote') : t('case.notTranslated')}</p>
+  )}
+
+  {/* The result in figures, and where this vote belongs. The chamber drawing
+      below shows the split; nothing on the page used to SAY it. */}
+  {row && (
+    <div class="card ctx">
+      <p class="ctx-out" data-out={row.outcome ?? 'tie'}>{outcomeText}</p>
+      <VoteBar lang={lang} ja={row.ja} nej={row.nej} avstar={row.avstar} franvarande={row.franvarande} />
+      {decision && (
+        <p class="ctx-dec">
+          <span class="muted">{t('decision.partOf')}:</span>{' '}
+          <a href={localePath(lang, `/beslut/${decision.dok_id}/`)}>{decision.title[lang] || decision.title.sv}</a>
+          <span class="muted"> · {count(lang, siblings.length, 'vote')}</span>
+        </p>
+      )}
+      {(prevVote || nextVote) && (
+        <p class="ctx-sib">
+          {prevVote && <a href={localePath(lang, `/fall/${prevVote.id}/`)} rel="prev">← p.{prevVote.punkt} {prevVote.title[lang] || prevVote.title.sv}</a>}
+          {nextVote && <a href={localePath(lang, `/fall/${nextVote.id}/`)} rel="next">p.{nextVote.punkt} {nextVote.title[lang] || nextVote.title.sv} →</a>}
+        </p>
+      )}
+      <p class="muted ctx-gov">{govLine}</p>
+    </div>
   )}
 
   {/* The brief and the chamber side by side. The chamber is the real vote — context
@@ -507,7 +562,7 @@ const caseJsonLd = {
         // per party, next to that party's answer.
         const partyDocs = [...new Set(d.citations.map((cit) => cit.document))].map((doc) => ({
           doc,
-          slug: citationDocSlug(code, doc, c.datum),
+          slug: citationDocSlug(code, doc, c.datum, c.rm),
         }));
         // Always-visible gist: the first sentence of the reasoning, so the
         // collapsed card says WHY, not just what. Falls back to a clipped
@@ -722,6 +777,17 @@ const caseJsonLd = {
   </script>
 
   <style>
+    /* result + context strip under the title */
+    .ctx { max-width: 50rem; padding: 1rem 1.3rem 1.05rem; }
+    .ctx p { margin: 0.55rem 0 0; max-width: none; }
+    .ctx .ctx-out { margin: 0 0 0.55rem; font-family: var(--display); font-size: 1.22rem; font-weight: 700; }
+    .ctx .ctx-out[data-out='Ja'] { color: #24643a; }
+    .ctx .ctx-out[data-out='Nej'] { color: var(--nej); }
+    .ctx-dec { padding-top: 0.7rem; border-top: 1px solid var(--line-soft); }
+    .ctx-dec a { font-weight: 600; }
+    .ctx-sib { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; justify-content: space-between; font-size: 0.86rem; }
+    .ctx-gov { font-size: 0.86rem; }
+
     /* the date chip is a link to its month; keep it reading as a chip */
     .datechip { text-decoration: none; }
     .datechip:hover { background: #e4dfcf; color: var(--ink); }
@@ -911,8 +977,11 @@ const caseJsonLd = {
     .flipbox .fb-note { font-size: 0.8rem; margin-bottom: 0; }
     .sharebox label { display: block; margin-bottom: 0.9rem; font-size: 0.86rem; color: var(--muted); }
     .sharebox label > span:first-child { display: block; margin-bottom: 0.25rem; }
-    .sharebox .row { display: flex; gap: 0.5rem; }
-    .sharebox input[type='text'], .sharebox textarea { flex: 1; font-size: 0.84rem; font-family: ui-monospace, Menlo, monospace; }
+    /* Wraps, and the field may shrink: a text input's automatic minimum is its
+       20-character intrinsic width, which with the party select and the button
+       beside it pushed the whole page 150px wider than a phone. */
+    .sharebox .row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .sharebox input[type='text'], .sharebox textarea { flex: 1 1 10rem; min-width: 0; font-size: 0.84rem; font-family: ui-monospace, Menlo, monospace; }
     .sharebox textarea { resize: vertical; }
     .embedbox { font-size: 0.86rem; color: var(--muted); }
     .ebhead { display: block; margin-bottom: 0.3rem; }

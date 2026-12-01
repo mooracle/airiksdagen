@@ -1,0 +1,167 @@
+---
+/**
+ * One decision: /beslut/<dok_id>/ — a committee report and every vote in it.
+ *
+ * This is the page that replaces reading the report. It leads with the
+ * Riksdag's own account of what was decided ("beslut i korthet", published by
+ * the Riksdag after the vote), then lists each contested point with how the
+ * chamber divided and who stood where. The site's own layer — where a party's
+ * manifesto or programme pointed the other way — is a ring on the party disc
+ * and one click deeper, on the vote's own page.
+ *
+ * Nothing here is written by a model except the vote titles (the casemeta
+ * subject), which name what each vote was about.
+ */
+import Base from '../layouts/Base.astro';
+import PartySides from '../components/PartySides.astro';
+import VoteBar from '../components/VoteBar.astro';
+import { getMeta } from '../lib/data';
+import { decisionsOfTerm, type Decision, type VoteRow } from '../lib/votes';
+import { governmentAt, isCaretaker, termLabel } from '../lib/terms';
+import { topicSlug } from '../lib/topics';
+import { count, dateLong, joinList } from '../lib/format';
+import { useTranslations, localePath, metaDescription, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; decision: Decision }
+const { lang, decision: d } = Astro.props;
+const t = useTranslations(lang);
+const sv = lang === 'sv';
+const meta = getMeta();
+const title = d.title[lang] || d.title.sv;
+const notis = (d.notis[lang] || d.notis.sv).trim();
+const area = d.area ? meta.policy_areas?.[d.area]?.[lang] ?? null : null;
+const slug = d.area ? topicSlug(d.area) : null;
+const label = termLabel(d.term);
+
+const gov = governmentAt(d.datum);
+const caretaker = isCaretaker(d.datum);
+const govLine = sv
+  ? `Regering vid beslutet: ${gov.name} (${joinList(lang, gov.coalition)})${gov.support.length ? `, med stöd av ${joinList(lang, gov.support)}` : ''}${caretaker ? ' — övergångsregering' : ''}.`
+  : `Government at the time: ${gov.name} (${joinList(lang, gov.coalition)})${gov.support.length ? `, supported by ${joinList(lang, gov.support)}` : ''}${caretaker ? ' — as a caretaker government' : ''}.`;
+
+// What was on the table, in the order a reader weighs it: the government's
+// documents first, the members' motions after.
+const treats = (['prop', 'skr', 'frsrdg', 'mot'] as const)
+  .filter((k) => d.docs[k])
+  .map((k) => count(lang, d.docs[k]!, k));
+const treatsLine = treats.length
+  ? (sv ? `Betänkandet behandlar ${joinList(lang, treats)}.` : `The committee report deals with ${joinList(lang, treats)}.`)
+  : null;
+
+const outcome = (v: VoteRow) => {
+  const fill = (key: 'embed.adopted' | 'embed.rejected' | 'embed.tied', a: number, b: number) =>
+    t(key).replace('{a}', String(a)).replace('{b}', String(b));
+  return v.outcome === 'Ja' ? fill('embed.adopted', v.ja, v.nej)
+    : v.outcome === 'Nej' ? fill('embed.rejected', v.nej, v.ja)
+    : fill('embed.tied', v.ja, v.nej);
+};
+
+// Neighbours in time, inside the same term — a decision never links across an
+// election as though the two sat in one sequence.
+const all = decisionsOfTerm(d.term); // newest first
+const at = all.findIndex((x) => x.dok_id === d.dok_id);
+const newer = at > 0 ? all[at - 1] : null;
+const older = at >= 0 && at < all.length - 1 ? all[at + 1] : null;
+
+const desc = metaDescription([notis, title]);
+const jsonLd = {
+  '@type': 'Article',
+  headline: metaDescription([title], 110),
+  ...(desc ? { description: desc } : {}),
+  ...(area ? { articleSection: area } : {}),
+  isBasedOn: [d.riksdagen_url].filter(Boolean),
+};
+---
+
+<Base lang={lang} title={`${title} · ${d.bet}`} description={desc} path={`/beslut/${d.dok_id}/`} ogType="article" jsonLd={jsonLd}>
+  <p class="chips">
+    <a class="chip" href={localePath(lang, `/fall/manad/${d.datum.slice(0, 7)}/`)}>{dateLong(lang, d.datum)}</a>
+    <span class="chip">{d.bet}</span>
+    {d.kind !== 'motion' && d.kind !== 'other' && <span class="chip kind" data-kind={d.kind}>{t(`kind.${d.kind}`)}</span>}
+    {area && slug && <a class="chip" href={localePath(lang, `/amne/${slug}/${d.term}/`)}>{area}</a>}
+    <a class="chip" href={localePath(lang, `/mandatperiod/${d.term}/`)}>{sv ? `Riksdagen ${label}` : `The Riksdag ${label}`}</a>
+  </p>
+  <h1>{title}</h1>
+  <p class="muted govline">{treatsLine && <>{treatsLine} </>}{govLine}</p>
+
+  {notis && (
+    <section class="card keyed brief">
+      <h2>{t('decision.inBrief')}</h2>
+      {/* The Riksdag writes this in paragraphs; one <p> each, or the line
+          breaks survive but the paragraphs run together into a wall. */}
+      {notis.split(/\n+/).map((para) => para.trim()).filter(Boolean).map((para) => <p class="b-text">{para}</p>)}
+      <p class="muted b-src">
+        {t('decision.inBriefSrc')}
+        {lang === 'en' && ' (AI-translated from Swedish)'}
+        {d.riksdagen_url && <> · <a href={d.riksdagen_url}>{t('case.sources.bet')}</a></>}
+      </p>
+    </section>
+  )}
+
+  <h2 class="rule">{t('decision.votesIn')} <span class="muted">({d.votes.length})</span></h2>
+  <p class="muted vnote">
+    {sv
+      ? 'Varje votering ställer utskottets förslag (Ja) mot ett motförslag (Nej). Ring runt ett partimärke = partiets eget valmanifest eller partiprogram pekade åt andra hållet; mörk ring = där stod åtagandet uttryckligen.'
+      : 'Each vote sets the committee’s proposal (Yes) against a counter-proposal (No). A ring around a party badge = that party’s own manifesto or programme pointed the other way; a dark ring = the commitment was stated outright.'}
+  </p>
+  <ol class="votes">
+    {d.votes.map((v) => (
+      <li class="card vote">
+        <p class="v-head">
+          <span class="v-pt">{sv ? `Punkt ${v.punkt}` : `Item ${v.punkt}`}</span>
+          {v.datum !== d.datum && <span class="muted">{dateLong(lang, v.datum)}</span>}
+          {v.flip && <span class="v-flip" title={t('browser.flipTip')}>⇄ {t('browser.filter.flip')}</span>}
+        </p>
+        <h3><a href={localePath(lang, `/fall/${v.id}/`)}>{v.title[lang] || v.title.sv}</a></h3>
+        <p class="v-out" data-out={v.outcome ?? 'tie'}>{outcome(v)}</p>
+        <VoteBar lang={lang} ja={v.ja} nej={v.nej} avstar={v.avstar} franvarande={v.franvarande} bare />
+        <p class="v-sides"><PartySides lang={lang} pos={v.pos} miss={v.miss} missx={v.missx} /></p>
+        <p class="v-more"><a href={localePath(lang, `/fall/${v.id}/`)}>{sv ? 'Partiernas planer, citat och hela omröstningen' : 'The parties’ plans, quotes and the full vote'} →</a></p>
+      </li>
+    ))}
+  </ol>
+
+  <nav class="dnav" aria-label={sv ? 'Fler beslut' : 'More decisions'}>
+    {older ? <a href={localePath(lang, `/beslut/${older.dok_id}/`)} rel="prev">← {older.title[lang] || older.title.sv}</a> : <span />}
+    {newer ? <a href={localePath(lang, `/beslut/${newer.dok_id}/`)} rel="next">{newer.title[lang] || newer.title.sv} →</a> : <span />}
+  </nav>
+  {area && slug && (
+    <p class="more"><a href={localePath(lang, `/amne/${slug}/${d.term}/`)}>{sv ? `Fler beslut om ${area.toLowerCase()} ${label}` : `More decisions on ${area.toLowerCase()} ${label}`} →</a></p>
+  )}
+
+  <style>
+    .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.2rem; max-width: none; }
+    .chips .chip { margin: 0; text-decoration: none; }
+    .chips a.chip:hover { background: var(--accent-wash); color: var(--accent-ink); }
+    .chip.kind { background: var(--accent-wash); color: var(--accent-ink); }
+    .chip.kind[data-kind='budget'] { background: var(--gold-soft); color: #5d4407; }
+    .chip.kind[data-kind='skrivelse'] { background: var(--line-soft); color: var(--ink-2); }
+    .govline { font-size: 0.92rem; margin-top: -0.4rem; }
+    .brief { max-width: 50rem; margin-top: 1.3rem; padding: 1.4rem 1.6rem; }
+    .brief h2 { margin: 0 0 0.6rem; font-size: 1.3rem; }
+    .b-text { font-size: 1.06rem; line-height: 1.65; margin: 0; }
+    .b-text + .b-text { margin-top: 0.7rem; }
+    .b-src { font-size: 0.82rem; margin: 1rem 0 0; padding-top: 0.7rem; border-top: 1px solid var(--line-soft); }
+    .vnote { font-size: 0.88rem; margin-top: -0.3rem; }
+    .votes { list-style: none; margin: 0; padding: 0; max-width: 50rem; display: grid; gap: 0.8rem; }
+    .vote { margin: 0; padding: 1.1rem 1.35rem 1.15rem; }
+    .v-head { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; align-items: baseline; margin: 0; font-size: 0.8rem; }
+    .v-pt { font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--gold-deep); }
+    .v-flip { color: #7a5a10; font-weight: 600; cursor: help; }
+    .vote h3 { margin: 0.15rem 0 0.35rem; font-size: 1.2rem; line-height: 1.3; }
+    .vote h3 a { color: var(--ink); text-decoration: none; }
+    .vote h3 a:hover { color: var(--accent-ink); text-decoration: underline; }
+    .v-out { margin: 0 0 0.5rem; font-weight: 600; font-size: 0.95rem; }
+    .v-out[data-out='Ja'] { color: #24643a; }
+    .v-out[data-out='Nej'] { color: var(--nej); }
+    .v-sides { margin: 0.75rem 0 0; max-width: none; }
+    .v-more { margin: 0.7rem 0 0; font-size: 0.88rem; }
+    .dnav {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin: 2.2rem 0 0;
+      padding-top: 1rem; border-top: 1px solid var(--line); font-size: 0.92rem; max-width: 50rem;
+    }
+    .dnav > :last-child { text-align: right; }
+    .more { margin-top: 1rem; font-weight: 600; }
+    @media (max-width: 640px) { .dnav { grid-template-columns: 1fr; } .dnav > :last-child { text-align: left; } }
+  </style>
+</Base>

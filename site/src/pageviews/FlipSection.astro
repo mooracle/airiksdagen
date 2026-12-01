@@ -13,13 +13,14 @@
  */
 import PartyBadge from '../components/PartyBadge.astro';
 import { getMeta, getAggregate, type FlipSummary } from '../lib/data';
+import { getTerm, govWords } from '../lib/terms';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
-interface Props { lang: Lang }
-const { lang } = Astro.props;
+interface Props { lang: Lang; term: string }
+const { lang, term } = Astro.props;
 const t = useTranslations(lang);
 const meta = getMeta();
-const flips = getAggregate<FlipSummary>('flips');
+const flips = getAggregate<FlipSummary>('flips', term);
 
 /** How many divisions the list below shows. The aggregate holds every one of
  *  them, and the browser link opens the full filtered set. */
@@ -31,7 +32,8 @@ const parties = flips
     )
   : [];
 const shown = flips?.cases.slice(0, SHOWN) ?? [];
-const browseUrl = `${localePath(lang, '/fall/')}?f=1`;
+const browseUrl = `${localePath(lang, '/fall/')}?t=${term}&f=1`;
+const words = govWords(lang, getTerm(term));
 const nf = new Intl.NumberFormat(lang === 'sv' ? 'sv-SE' : 'en-GB');
 const areaLabel = (code: string | null) => (code ? meta.policy_areas?.[code]?.[lang] ?? code : '');
 ---
@@ -84,7 +86,7 @@ const areaLabel = (code: string | null) => (code ? meta.policy_areas?.[code]?.[l
             return (
               <tr>
                 <td>
-                  <a href={localePath(lang, `/parti/${p.toLowerCase()}/`)}>
+                  <a href={localePath(lang, `/parti/${p.toLowerCase()}/${term}/`)}>
                     <PartyBadge code={p} parties={meta.parties} label="name" />
                   </a>
                 </td>
@@ -96,7 +98,7 @@ const areaLabel = (code: string | null) => (code ? meta.policy_areas?.[code]?.[l
           })}
         </tbody>
       </table>
-      <p class="muted note">{t('flip.perPartyNote')}</p>
+      <p class="muted note">{t('flip.perPartyNote').replace('{agreement}', words.agreement)}</p>
     </div>
 
     <h3>{t('flip.casesTitle')} <span class="muted">({nf.format(flips.n_flipped)})</span></h3>

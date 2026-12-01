@@ -7,6 +7,9 @@ import Base from '../layouts/Base.astro';
 import { getMeta, listCorpusDocs } from '../lib/data';
 import { docTitle } from '../lib/doctext';
 import { localePath, useTranslations, type Lang } from '../i18n/ui';
+import { defaultTerm, listTermsNewestFirst, termLabel } from '../lib/terms';
+import { decisionsOfTerm, termsWithVotes, votesOfTerm } from '../lib/votes';
+import { count, joinList } from '../lib/format';
 import example from '../data/example-request.json';
 
 interface Props { lang: Lang }
@@ -16,6 +19,20 @@ const sv = lang === 'sv';
 const meta = getMeta();
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const docs = listCorpusDocs().sort();
+
+// The terms as the registry has them. The method text below was written for the
+// first analysed term and says so; this is what keeps the page from claiming
+// that term is the whole project once a second one has votes.
+const analysed = termsWithVotes();
+const termRows = listTermsNewestFirst().map((term) => ({
+  term,
+  label: termLabel(term.id),
+  has: analysed.has(term.id),
+  votes: votesOfTerm(term.id).length,
+  decisions: decisionsOfTerm(term.id).length,
+}));
+const analysedLabels = termRows.filter((r) => r.has).map((r) => r.label).reverse();
+const analysisPath = localePath(lang, `/analys/${defaultTerm().id}/`);
 
 const partyName = (code: string): string => meta.parties[code.toUpperCase()]?.name ?? code.toUpperCase();
 
@@ -64,19 +81,61 @@ const schemaSummary = `{
   <h1>{sv ? 'Om projektet' : 'About the project'}</h1>
   <p class="lede">
     {sv
-      ? 'Ett öppet, partipolitiskt obundet forskningsprojekt som kopplar varje votering i sakfrågan i riksdagen 2022–2026 till vad partiets eget valmanifest och partiprogram säger i frågan, och visar var rösten gick åt andra hållet. En AI-agent per parti gör läsningen: den redovisar vad partiets dokument stödjer och citerar dem ordagrant. Den ombeds aldrig förutsäga rösten.'
-      : 'An open, politically unaffiliated research project that links every substantive Riksdag vote 2022–2026 to what the party’s own election manifesto and party programme say about the question, and shows where the vote went the other way. One AI agent per party does the reading: it states what the party’s documents support and quotes them verbatim. It is never asked to predict the vote.'}
+      ? 'Ett öppet, partipolitiskt obundet forskningsprojekt som kopplar varje votering i sakfrågan i riksdagen — mandatperiod för mandatperiod — till vad partiets eget valmanifest och partiprogram säger i frågan, och visar var rösten gick åt andra hållet. En AI-agent per parti gör läsningen: den redovisar vad partiets dokument stödjer och citerar dem ordagrant. Den ombeds aldrig förutsäga rösten.'
+      : 'An open, politically unaffiliated research project that links every substantive Riksdag vote, one parliamentary term at a time, to what the party’s own election manifesto and party programme say about the question, and shows where the vote went the other way. One AI agent per party does the reading: it states what the party’s documents support and quotes them verbatim. It is never asked to predict the vote.'}
   </p>
 
   <nav class="jump" aria-label={sv ? 'På denna sida' : 'On this page'}>
+    <a href="#mandatperioder">{t('nav.terms')}</a>
     <a href="#metod">{sv ? 'Metod' : 'Methodology'}</a>
     <a href="#exempel">{sv ? 'Exempel' : 'Worked example'}</a>
     <a href={`${localePath(lang, '/parti/')}#dokument`}>{sv ? 'Källdokument' : 'Source documents'}</a>
     <a href="#data">{sv ? 'Data & kod' : 'Data & code'}</a>
   </nav>
 
+  <section id="mandatperioder" class="about-sec">
+    <h2>{sv ? 'Mandatperiod för mandatperiod' : 'One parliamentary term at a time'}</h2>
+    <p>
+      {sv
+        ? 'Ett val byter ut det som mäts: partierna går till val på nya valmanifest, mandaten fördelas om och en ny regering bildas. Därför räknas ingenting ihop över ett val.'
+        : 'An election replaces what is being measured: the parties stand on new manifestos, the seats are redistributed and a new government is formed. So nothing is added up across an election.'}
+    </p>
+    <ul>
+      <li>{sv
+        ? <><strong>Varje siffra gäller en mandatperiod.</strong> Andelar, jämförelser mellan partier och antal vändbara beslut räknas inom en riksdag och visas med dess årtal.</>
+        : <><strong>Every figure belongs to one term.</strong> Shares, comparisons between parties and counts of decisions that would have flipped are computed inside one Riksdag and shown with its years.</>}</li>
+      <li>{sv
+        ? <><strong>Ett parti mäts mot det valmanifest det gick till val på</strong> inför just den mandatperioden — aldrig mot ett tidigare eller senare.</>
+        : <><strong>A party is measured against the manifesto it stood on</strong> for that term — never against an earlier or a later one.</>}</li>
+      <li>{sv
+        ? <><strong>Regering, stödparti och opposition följer dagen för voteringen,</strong> inte mandatperioden: en regering som sitter kvar efter ett val som övergångsregering är fortfarande regeringen den dagen.</>
+        : <><strong>Government, support party and opposition follow the day of the vote,</strong> not the term: a government that stays on after an election as a caretaker is still the government that day.</>}</li>
+      <li>{sv
+        ? <><strong>En votering hör till en mandatperiod genom sitt riksmöte</strong> (riksdagsåret, september till september).</>
+        : <><strong>A vote belongs to a term through its parliamentary year</strong> (<em>riksmöte</em>, September to September).</>}</li>
+    </ul>
+    <ul class="termlist">
+      {termRows.map((r) => (
+        <li>
+          <a href={localePath(lang, `/mandatperiod/${r.term.id}/`)}><strong>{sv ? `Riksdagen ${r.label}` : `The Riksdag ${r.label}`}</strong></a>
+          {' — '}{r.term.status === 'open' ? t('term.open') : t('term.closed')}{' · '}
+          {r.has
+            ? <>{count(lang, r.votes, 'vote')} {sv ? 'i' : 'in'} {count(lang, r.decisions, 'decision')} · <a href={localePath(lang, `/analys/${r.term.id}/`)}>{t('nav.analysis')}</a></>
+            : (sv
+              ? `inga analyserade voteringar ännu — de läggs till löpande, mätta mot valmanifesten från ${r.term.manifesto_year}`
+              : `no analysed votes yet — they are added as they come, measured against the ${r.term.manifesto_year} manifestos`)}
+        </li>
+      ))}
+    </ul>
+  </section>
+
   <section id="metod" class="about-sec">
     <h2>{sv ? 'Metod' : 'Methodology'}</h2>
+    <p class="muted scope">
+      {sv
+        ? `Beskrivningen nedan gäller den hittills analyserade mandatperioden, ${joinList(lang, analysedLabels)}: dokumenten, regeringen och exemplen är den periodens.`
+        : `What follows describes the term analysed so far, ${joinList(lang, analysedLabels)}: the documents, the government and the examples are that term’s.`}
+    </p>
     {sv ? (
       <Fragment>
         <p><strong>Ingen förutsägelse.</strong> Projektet prövar inte om en AI kan gissa hur
@@ -222,7 +281,7 @@ const schemaSummary = `{
           formuleringarna kan innehålla efterhandsperspektiv.</li>
           <li>Regeringspartierna röstar med utskottet nästan varje gång, så där deras eget
           valmanifest pekar åt annat håll mäter avvikelsen främst vad koalitionsuppgörelsen
-          bär. Detta är inte ett fel i mätningen utan resultatet: se <a href={`${localePath(lang, '/analys/')}#koalition`}>Koalitionen eller
+          bär. Detta är inte ett fel i mätningen utan resultatet: se <a href={`${analysisPath}#koalition`}>Koalitionen eller
           partiprogrammet?</a>, där utskottslinjen ställs mot varje partis egna dokument.</li>
           <li>En markering ”mot eget program” säger att en dokumentgrundad läsning pekade
           åt annat håll än partiets röst. Den kan inte i sig skilja koalitionsdisciplin
@@ -396,7 +455,7 @@ const schemaSummary = `{
           <li>Governing parties vote with the committee almost every time, so where their own
           manifesto points elsewhere the divergence mostly measures what the coalition deal
           carries. This is not a flaw in the measurement but the result of it: see
-          <a href={`${localePath(lang, '/analys/')}#koalition`}>The coalition, or the party
+          <a href={`${analysisPath}#koalition`}>The coalition, or the party
           programme?</a>, which sets the committee line against each party's own documents.</li>
           <li>An "against own programme" flag says a document-grounded reading pointed the
           other way from the party's vote. It cannot by itself separate coalition discipline
@@ -615,6 +674,9 @@ const schemaSummary = `{
   </section>
 
   <style>
+    .termlist { list-style: none; padding: 0; margin-top: 1rem; }
+    .termlist li { padding: 0.55rem 0; border-top: 1px solid var(--line-soft); }
+    .scope { font-size: 0.92rem; }
     /* `justify-content` is NOT set here on purpose. The header chrome's `nav`
        rules used to be unscoped globals, so this nav inherited
        `justify-content: space-between` and flung the four pills across the full
