@@ -104,10 +104,10 @@ link in the built site points at a missing page. Nothing is committed.
   writes, so exporting a second term today would remove the first. The guard in
   `run()` refuses a `cases.parquet` holding two terms; making the export
   additive is part of the pipeline work below.
-- **File count.** `dist/` holds 12,338 files for one analysed term. A second
-  term of the same size adds roughly 7,000 (two languages × votes + decisions).
-  The free plan stops at 20,000, so two terms fit and three do not — see
-  "Hosting" below.
+- **File count.** `dist/` holds 12,338 files for one analysed term, and a
+  second term of the same size adds about 12,000 — not the 7,000 first written
+  here, which left out the embed cards. The free plan stops at 20,000, so two
+  full terms do not fit — see "Hosting" below.
 
 ## Not in this pass
 
@@ -193,5 +193,23 @@ say "X (SD) in the chamber", not "SD says".
 ### Hosting
 
 Cloudflare allows 20,000 static files per Worker version on the free plan and
-100,000 on the paid one (checked 2026-12-01). One analysed term builds 12,338;
-two come to about 19,300; a third needs the paid plan or fewer files.
+100,000 on Workers Paid, whose minimum charge is $5 a month per account
+(checked 2026-12-01). Requests to static assets are free and unlimited on
+both, and this Worker has no code, so the minimum is the whole bill. The
+higher file limit needs Wrangler 4.34.0 or later; the Cloudflare build runs
+`npx wrangler deploy` with nothing pinned in the repo.
+
+Where the files are, per language, for 2022–2026: 2,568 vote pages, 2,568
+embed cards, 883 decision pages, 41 month and index pages — 6,060, so about
+12,100 for the term in both languages, or 4.7 files per vote.
+
+| Published | Files | Free plan (20,000) |
+|---|---|---|
+| 2022–2026 alone (today) | 12,338 | fits |
+| + the sitting term, as it grows | +4.7 per vote | fits until about 1,600 votes — its third year |
+| + 2018–2022 at a similar size | about 24,400 | does not fit |
+
+So the paid plan is needed the day 2018–2022 is published, or in the sitting
+term's third year, whichever comes first. The one large saving on the free
+plan is the embed cards: 5,136 files for one term, 42% of the build, each a
+small page that could be one page reading a vote id from its URL.
