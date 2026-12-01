@@ -18,14 +18,14 @@ import { getMeta, getAggregate } from '../lib/data';
 import { agreementColor, EMPTY_FILL } from '../lib/scale';
 import { useTranslations, type Lang } from '../i18n/ui';
 
-interface Props { lang: Lang }
-const { lang } = Astro.props;
+interface Props { lang: Lang; term: string }
+const { lang, term } = Astro.props;
 const t = useTranslations(lang);
 const meta = getMeta();
 
 type Matrix = { overall: Record<string, Record<string, number | null>>; per_rm: Record<string, any> };
-const matrix = getAggregate<Matrix>('pairs_matrix');
-const aiMatrix = getAggregate<Matrix>('ai_pairs_matrix');
+const matrix = getAggregate<Matrix>('pairs_matrix', term);
+const aiMatrix = getAggregate<Matrix>('ai_pairs_matrix', term);
 const order = meta.hemicycle_order;
 
 const cellColor = (v: number | null | undefined) => (v == null ? EMPTY_FILL : agreementColor(v));

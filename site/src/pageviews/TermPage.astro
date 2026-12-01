@@ -1,0 +1,339 @@
+---
+/**
+ * One parliamentary term at a glance: /mandatperiod/<term>/.
+ *
+ * The page a reader should be able to land on cold and leave knowing who sat,
+ * who governed, how the prime minister was chosen and what the chamber spent
+ * its votes on. Everything above the first rule comes from the term registry
+ * and exists for every term, including one with no analysed votes yet; what
+ * follows is counted from that term's votes alone.
+ */
+import Base from '../layouts/Base.astro';
+import DecisionList from '../components/DecisionList.astro';
+import PartyBadge from '../components/PartyBadge.astro';
+import SeatArc from '../components/SeatArc.astro';
+import TermSwitch from '../components/TermSwitch.astro';
+import VoteBar from '../components/VoteBar.astro';
+import { getMeta, getAggregate } from '../lib/data';
+import {
+  chamberSeats, formedGovernment, getTerm, governmentsOfTerm, majority, previousTerm,
+  roleInTerm, termLabel, type GovernmentSpan,
+} from '../lib/terms';
+import { decisionsOfTerm, margin, votesOfTerm } from '../lib/votes';
+import { topicSlug } from '../lib/topics';
+import { count, dateLong, dateShort, joinList, nfmt, signed } from '../lib/format';
+import { useTranslations, localePath, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; term: string }
+const { lang, term: termId } = Astro.props;
+const t = useTranslations(lang);
+const sv = lang === 'sv';
+const meta = getMeta();
+const term = getTerm(termId);
+const label = termLabel(term.id);
+const before = previousTerm(term);
+const gov = formedGovernment(term);
+const spans = governmentsOfTerm(term);
+const votes = votesOfTerm(term.id);
+const decisions = decisionsOfTerm(term.id);
+const has = votes.length > 0;
+const ROLE = { government: 'role.government', support: 'role.support', opposition: 'role.opposition' } as const;
+
+// Seats, largest first — the order a result is read in.
+const parties = Object.keys(term.seats).sort((a, b) => term.seats[b] - term.seats[a]);
+const maxSeats = Math.max(...parties.map((p) => term.seats[p]));
+
+/** One government's stretch of the term, as a sentence. */
+function spanText(s: GovernmentSpan): string {
+  const g = s.government;
+  const caretaker = s.caretakerFrom && (!s.to || s.caretakerFrom < s.to) && s.caretakerFrom >= s.from ? s.caretakerFrom : null;
+  if (!s.formedHere) {
+    return sv
+      ? `Satt kvar efter valet${caretaker ? `, som övergångsregering från ${dateLong(lang, caretaker)}` : ''}${s.to ? `, till ${dateLong(lang, s.to)}` : ''}.`
+      : `Stayed on after the election${caretaker ? `, as a caretaker government from ${dateLong(lang, caretaker)}` : ''}${s.to ? `, until ${dateLong(lang, s.to)}` : ''}.`;
+  }
+  const elected = g.elected
+    ? sv ? `Statsministern valdes ${dateLong(lang, g.elected)}. ` : `The prime minister was elected on ${dateLong(lang, g.elected)}. `
+    : '';
+  const took = g.start_planned
+    ? sv ? `Regeringen tillträder ${dateLong(lang, g.start)}.` : `The government is due to take office on ${dateLong(lang, g.start)}.`
+    : sv ? `Regeringen tillträdde ${dateLong(lang, g.start)}.` : `The government took office on ${dateLong(lang, g.start)}.`;
+  return elected + took;
+}
+
+// What the chamber voted on, by topic — decisions and votes per policy area.
+const byArea = new Map<string, { decisions: number; votes: number }>();
+for (const d of decisions) {
+  if (!d.area) continue;
+  const a = byArea.get(d.area) ?? { decisions: 0, votes: 0 };
+  a.decisions += 1;
+  a.votes += d.votes.length;
+  byArea.set(d.area, a);
+}
+const areas = [...byArea.entries()].sort((a, b) => b[1].votes - a[1].votes);
+// The mix of what was decided, as one bar: a row of five tiles made the reader
+// do the proportion in their head, and "436 motions" means little until it sits
+// beside the 302 bills it outnumbers.
+const KIND_COLOR: Record<string, string> = {
+  proposition: 'var(--accent)', budget: 'var(--gold)', skrivelse: '#8b98a5', motion: '#c4bdab', other: '#e0dccf',
+};
+const kinds = (['proposition', 'budget', 'skrivelse', 'motion', 'other'] as const)
+  .map((k) => ({ k, n: decisions.filter((d) => d.kind === k).length, color: KIND_COLOR[k] }))
+  .filter((x) => x.n > 0);
+const closest = [...votes].sort((a, b) => margin(a) - margin(b) || (a.datum < b.datum ? 1 : -1)).slice(0, 8);
+const defeats = has ? getAggregate<unknown[]>('gov_defeats', term.id)?.length ?? null : null;
+const gap = has ? getAggregate<{ headline: { n: number; gap: number; gap_rate: number | null } }>('gap', term.id) : null;
+
+const lede = sv
+  ? `Riksdagen som valdes ${dateLong(lang, term.election)}: ${chamberSeats()} mandat, ${parties.length} partier${term.status === 'open' ? ' — den sittande riksdagen' : ''}. Riksmötena ${term.riksmoten[0]}–${term.riksmoten[term.riksmoten.length - 1]}.`
+  : `The Riksdag elected on ${dateLong(lang, term.election)}: ${chamberSeats()} seats, ${parties.length} parties${term.status === 'open' ? ' — the sitting Riksdag' : ''}. Parliamentary years ${term.riksmoten[0]}–${term.riksmoten[term.riksmoten.length - 1]}.`;
+---
+
+<Base lang={lang} title={sv ? `Riksdagen ${label}` : `The Riksdag ${label}`} description={lede} path={`/mandatperiod/${term.id}/`}>
+  <p class="eyebrow">{t('term.label')} · {term.status === 'open' ? t('term.open') : t('term.closed')}</p>
+  <h1>{sv ? `Riksdagen ${label}` : `The Riksdag ${label}`}</h1>
+  <TermSwitch lang={lang} current={term.id} hrefFor={(id) => `/mandatperiod/${id}/`} />
+  <p class="lede">{lede}</p>
+
+  <div class="top">
+    <div class="card arc">
+      <SeatArc lang={lang} term={term} government={gov} />
+    </div>
+    <div class="govcol">
+      <h2 class="h-sm">{sv ? 'Vem styr' : 'Who governs'}</h2>
+      {spans.map((s) => (
+        <div class={s.formedHere ? 'card gov keyed' : 'card gov quiet'}>
+          <p class="g-name">
+            <strong>{sv ? `Regeringen ${s.government.name}` : `The ${s.government.name} government`}</strong>
+            <span class="muted"> · {sv ? 'statsminister' : 'prime minister'} {s.government.pm} ({s.government.pm_party})</span>
+          </p>
+          <p class="g-parties">
+            {s.government.coalition.map((p) => <PartyBadge code={p} parties={meta.parties} size={22} />)}
+            <span>{joinList(lang, s.government.coalition)} — {count(lang, s.government.coalition.reduce((n, p) => n + (term.seats[p] ?? 0), 0), 'seat')}</span>
+          </p>
+          {s.government.support.length > 0 && (
+            <p class="g-sup muted">
+              {sv ? 'Stödparti' : 'Support'}: {joinList(lang, s.government.support)}
+              {s.government.agreement && ` · ${s.government.agreement}`}
+            </p>
+          )}
+          <p class="g-when">{spanText(s)}</p>
+        </div>
+      ))}
+    </div>
+  </div>
+
+  {gov?.pm_vote && (
+    <>
+      <h2 class="rule">{sv ? 'Statsministeromröstningen' : 'The prime minister vote'}</h2>
+      <div class="card pmvote">
+        <p>
+          {sv
+            ? `${dateLong(lang, gov.elected!)} prövade riksdagen talmannens förslag att utse ${gov.pm} till statsminister.`
+            : `On ${dateLong(lang, gov.elected!)} the Riksdag voted on the Speaker’s proposal to appoint ${gov.pm} prime minister.`}
+        </p>
+        <VoteBar lang={lang} ja={gov.pm_vote.ja} nej={gov.pm_vote.nej} avstar={gov.pm_vote.avstar} franvarande={gov.pm_vote.franvarande} />
+        <p class="muted pm-rule">
+          {sv
+            ? `En statsminister behöver inte en majoritet för sig: förslaget faller bara om minst ${majority()} av de ${chamberSeats()} ledamöterna röstar nej. ${gov.pm_vote.nej} röstade nej — förslaget gick igenom${gov.pm_vote.ja < gov.pm_vote.nej ? ', trots att fler röstade nej än ja' : ''}.`
+            : `A prime minister does not need a majority in favour: the proposal falls only if at least ${majority()} of the ${chamberSeats()} members vote No. ${gov.pm_vote.nej} voted No — so the proposal passed${gov.pm_vote.ja < gov.pm_vote.nej ? ', even though more voted No than Yes' : ''}.`}
+          {' '}<span class="pm-id">{sv ? 'Votering' : 'Division'} {gov.pm_vote.votering}</span>
+        </p>
+      </div>
+    </>
+  )}
+
+  <h2 class="rule">{sv ? 'Mandatfördelningen' : 'The seats'}</h2>
+  <div class="card flush seatcard">
+    <table class="compare seats">
+      <thead>
+        <tr>
+          <th>{sv ? 'Parti' : 'Party'}</th>
+          <th class="num">{sv ? 'Mandat' : 'Seats'}</th>
+          <th class="barcol" aria-hidden="true"></th>
+          {before && <th class="num">{sv ? `Mot ${before.election.slice(0, 4)}` : `vs ${before.election.slice(0, 4)}`}</th>}
+          <th>{sv ? 'Roll' : 'Role'}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {parties.map((p) => {
+          const role = roleInTerm(p, term);
+          const d = before ? term.seats[p] - (before.seats[p] ?? 0) : null;
+          return (
+            <tr>
+              <td><a class="pl" href={localePath(lang, `/parti/${p.toLowerCase()}/`)}><PartyBadge code={p} parties={meta.parties} label="name" size={22} /></a></td>
+              <td class="num"><b>{term.seats[p]}</b></td>
+              <td class="barcol" aria-hidden="true"><span class="sbar"><span style={`width:${((term.seats[p] / maxSeats) * 100).toFixed(1)}%;background:${meta.parties[p]?.color}`} /></span></td>
+              {before && <td class={`num delta ${d! > 0 ? 'up' : d! < 0 ? 'down' : ''}`}>{signed(d!)}</td>}
+              <td class="rolecol">{role ? t(ROLE[role]) : '–'}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+    <p class="note">
+      {sv
+        ? `Mandat enligt valresultatet ${term.election.slice(0, 4)}. Roll avser regeringen som bildades under mandatperioden; i varje enskild votering läses rollen av den regering som satt den dagen.`
+        : `Seats as won at the ${term.election.slice(0, 4)} election. Role refers to the government formed during the term; in each individual vote the role is read off the government in office that day.`}
+    </p>
+  </div>
+
+  {has ? (
+    <>
+      <h2 class="rule">{sv ? 'Vad riksdagen röstade om' : 'What the Riksdag voted on'}</h2>
+      <div class="statgrid">
+        <div class="stat"><span class="num">{nfmt(lang, decisions.length)}</span><span class="lbl">{sv ? 'beslut med votering' : 'decisions put to a vote'}</span></div>
+        <div class="stat"><span class="num">{nfmt(lang, votes.length)}</span><span class="lbl">{sv ? 'voteringar i sakfrågan' : 'substantive votes'}</span></div>
+        {defeats != null && (
+          <div class="stat"><span class="num">{nfmt(lang, defeats)}</span><span class="lbl">{t('analysis.defeats')}</span></div>
+        )}
+      </div>
+      <p class="muted statnote">
+        {sv
+          ? 'De flesta beslut fattas utan votering. Här finns de där kammaren faktiskt röstade — ett betänkande från ett utskott kan innehålla flera voteringar.'
+          : 'Most decisions pass without a vote. These are the ones where the chamber actually divided — one committee report can hold several votes.'}
+      </p>
+
+      <div class="card kindcard">
+        <h3>{sv ? 'Vad besluten gällde' : 'What the decisions were about'}</h3>
+        <div class="tierbar" role="img" aria-label={kinds.map((x) => `${t(`kind.${x.k}`)} ${x.n}`).join(', ')}>
+          {kinds.map((x) => <span style={`width:${(x.n / decisions.length) * 100}%;background:${x.color}`} />)}
+        </div>
+        <ul class="tierkeys">
+          {kinds.map((x) => (
+            <li><span class="sw" style={`background:${x.color}`} />{t(`kind.${x.k}`)} <b>{nfmt(lang, x.n)}</b></li>
+          ))}
+        </ul>
+        <p class="muted kindnote">
+          {sv
+            ? 'Räknat på vad utskottet behandlade i betänkandet. Ett regeringsförslag går oftast igenom; voteringarna i det gäller vanligen oppositionens motförslag. Motioner från ledamöterna avslås nästan alltid — voteringen visar vilka partier som ville något annat.'
+            : 'Counted by what the committee report dealt with. A government bill usually passes; the votes in it are mostly on the opposition’s counter-proposals. Members’ motions are almost always rejected — the vote shows which parties wanted something else.'}
+        </p>
+      </div>
+
+      <div class="areagrid">
+        {areas.map(([code, n]) => (
+          <a class="card areacard" href={localePath(lang, `/amne/${topicSlug(code)}/${term.id}/`)}>
+            <strong>{meta.policy_areas?.[code]?.[lang] ?? code}</strong>
+            <span class="muted">{count(lang, n.decisions, 'decision')} · {count(lang, n.votes, 'vote')}</span>
+          </a>
+        ))}
+      </div>
+
+      <h2 class="rule">{sv ? 'De jämnaste voteringarna' : 'The closest votes'}</h2>
+      <ol class="card closest">
+        {closest.map((v) => (
+          <li>
+            <span class="c-res"><b>{v.ja}</b>–<b>{v.nej}</b></span>
+            <a href={localePath(lang, `/fall/${v.id}/`)}>{v.title[lang] || v.title.sv}</a>
+            <span class="muted c-date">{dateShort(lang, v.datum)} · {v.bet}</span>
+          </li>
+        ))}
+      </ol>
+
+      {gap?.headline.gap_rate != null && (
+        <>
+          <h2 class="rule">{sv ? 'Plan mot röst' : 'Plan against vote'}</h2>
+          <div class="card keyed finding">
+            <div class="stat">
+              <span class="num">{(gap.headline.gap_rate * 100).toFixed(0)}%</span>
+              <span class="lbl">{t('home.gapHeadline')}</span>
+              <span class="meta">{nfmt(lang, gap.headline.gap)} {sv ? 'av' : 'of'} {nfmt(lang, gap.headline.n)} · {label}</span>
+            </div>
+            <p>
+              {sv
+                ? 'För varje votering och parti läser en AI partiets eget valmanifest och partiprogram och citerar ordagrant det ståndpunkten vilar på. Där texten pekar åt ett håll och rösten gick åt det andra markeras det.'
+                : 'For each vote and party, an AI reads that party’s own manifesto and programme and quotes, word for word, what the position rests on. Where the text points one way and the vote went the other, it is flagged.'}
+            </p>
+            <p class="f-links">
+              <a class="btn" href={localePath(lang, `/analys/${term.id}/`)}>{sv ? `Analys ${label}` : `Analysis ${label}`}</a>
+              <a class="btn ghost" href={localePath(lang, '/parti/')}>{t('nav.parties')}</a>
+            </p>
+          </div>
+        </>
+      )}
+
+      <h2 class="rule">{sv ? 'Senaste besluten' : 'The latest decisions'}</h2>
+      <DecisionList lang={lang} decisions={decisions.slice(0, 8)} />
+      <p class="more"><a href={`${localePath(lang, '/fall/')}?t=${term.id}`}>{sv ? `Alla ${nfmt(lang, votes.length)} voteringar ${label}` : `All ${nfmt(lang, votes.length)} votes ${label}`} →</a></p>
+    </>
+  ) : (
+    <>
+      <h2 class="rule">{sv ? 'Voteringarna' : 'The votes'}</h2>
+      <div class="card quiet">
+        <p>
+          {sv
+            ? `Mandatperiodens voteringar är inte analyserade ännu. De läggs till löpande, och varje parti mäts då mot valmanifestet det gick till val på ${term.manifesto_year} — inte mot förra mandatperiodens.`
+            : `This term’s votes are not analysed yet. They are added as they come, and each party is then read against the manifesto it stood on in ${term.manifesto_year} — not against last term’s.`}
+        </p>
+        {before && (
+          <p><a href={localePath(lang, `/mandatperiod/${before.id}/`)}>{sv ? `Se riksdagen ${termLabel(before.id)}` : `See the Riksdag ${termLabel(before.id)}`} →</a></p>
+        )}
+      </div>
+    </>
+  )}
+
+  <p class="muted src">
+    {term.as_of && (sv ? `Uppgifterna kontrollerade ${dateLong(lang, term.as_of)}. ` : `Facts checked on ${dateLong(lang, term.as_of)}. `)}
+    {sv ? 'Källor: ' : 'Sources: '}
+    {term.sources.map((s, i) => {
+      const [url, ...rest] = s.split(' ');
+      return <>{i > 0 && '; '}<a href={url}>{new URL(url).hostname}</a>{rest.length > 0 && ` ${rest.join(' ')}`}</>;
+    })}.
+  </p>
+
+  <style>
+    .top { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.4rem; align-items: start; margin-top: 1.2rem; }
+    .arc { margin: 0; padding: 1rem 1.1rem 1.1rem; }
+    .h-sm { font-size: 1.2rem; margin: 0 0 0.6rem; }
+    .gov { margin: 0 0 0.7rem; padding: 1rem 1.2rem; }
+    .gov p { margin: 0.25rem 0; }
+    .g-parties { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; font-size: 0.95rem; }
+    .g-parties > span:last-child { margin-left: 0.35rem; }
+    .g-sup, .g-when { font-size: 0.9rem; }
+    .g-when { color: var(--ink-2); }
+    .pmvote { max-width: 46rem; }
+    .pm-rule { font-size: 0.9rem; margin-bottom: 0; }
+    .pm-id { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .seatcard { max-width: 46rem; }
+    table.seats th.num, table.seats td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    table.seats .barcol { width: 30%; }
+    table.seats .rolecol { white-space: nowrap; }
+    .sbar { display: block; height: 10px; border-radius: 999px; background: #ebe8df; overflow: hidden; }
+    .sbar > span { display: block; height: 100%; border-radius: 999px; }
+    .delta.up { color: var(--ja); font-weight: 600; }
+    .delta.down { color: var(--nej); font-weight: 600; }
+    .pl { text-decoration: none; color: inherit; }
+    .pl:hover { text-decoration: underline; }
+    .statnote { font-size: 0.9rem; }
+    .kindcard { max-width: 46rem; margin-top: 1rem; padding: 1.1rem 1.3rem 1rem; }
+    .kindcard h3 { margin: 0 0 0.7rem; font-size: 1rem; }
+    .kindcard .tierbar { height: 14px; }
+    .kindcard .tierkeys { font-size: 0.86rem; }
+    .kindnote { font-size: 0.84rem; margin: 0.7rem 0 0; max-width: none; }
+    .areagrid { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); margin-top: 1rem; }
+    .areacard { margin: 0; padding: 0.85rem 1rem; text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 0.15rem; }
+    .areacard span { font-size: 0.82rem; }
+    .closest { list-style: none; margin: 0; padding: 0.3rem 1.1rem; max-width: 58rem; }
+    .closest li {
+      display: grid; grid-template-columns: 5.4rem minmax(0, 1fr) auto; gap: 0.3rem 0.9rem;
+      align-items: baseline; padding: 0.55rem 0; border-bottom: 1px solid var(--line-soft);
+    }
+    .closest li:last-child { border-bottom: 0; }
+    .c-res { font-variant-numeric: tabular-nums; font-family: var(--display); font-size: 1.1rem; white-space: nowrap; }
+    .closest a { font-weight: 600; text-decoration: none; }
+    .closest a:hover { text-decoration: underline; }
+    .c-date { font-size: 0.8rem; white-space: nowrap; }
+    .finding { max-width: 46rem; }
+    .finding .num { font-size: 3rem; }
+    .f-links { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0; }
+    .more { margin-top: 1rem; font-weight: 600; }
+    .src { font-size: 0.82rem; margin-top: 2.4rem; max-width: none; }
+    @media (max-width: 900px) { .top { grid-template-columns: 1fr; } }
+    @media (max-width: 640px) {
+      table.seats .barcol { display: none; }
+      .closest li { grid-template-columns: 4.6rem minmax(0, 1fr); }
+      .c-date { grid-column: 2; }
+    }
+  </style>
+</Base>

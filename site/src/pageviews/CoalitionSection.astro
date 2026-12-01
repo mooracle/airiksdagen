@@ -1,10 +1,11 @@
 ---
 import PartyBadge from '../components/PartyBadge.astro';
 import { getMeta, getAggregate } from '../lib/data';
+import { getTerm, govWords } from '../lib/terms';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
-interface Props { lang: Lang }
-const { lang } = Astro.props;
+interface Props { lang: Lang; term: string }
+const { lang, term } = Astro.props;
 const t = useTranslations(lang);
 const meta = getMeta();
 
@@ -28,7 +29,8 @@ const coalition = getAggregate<{
   n_decisions: number;
   per_party: Record<string, PartyRow>;
   override_cases: OverrideCase[];
-}>('coalition');
+}>('coalition', term);
+const words = govWords(lang, getTerm(term));
 
 
 // Ordered by how much the programme adds: coalition-explained parties first.
@@ -88,7 +90,7 @@ const cell = (b: Bucket) => (b.den === 0 ? '–' : `${b.num}/${b.den}`);
           </tbody>
         </table>
         <p class="muted note">{t('coalition.baselineNote')}</p>
-        <p class="muted note"><strong>M · KD · L —</strong> {t('coalition.govNote')}</p>
+        <p class="muted note"><strong>{words.parties.join(' · ')} —</strong> {t('coalition.govNote').replace('{gov}', words.gov).replace('{agreement}', words.agreement)}</p>
       </div>
 
       <h3>{t('coalition.overrideTitle')}</h3>
@@ -143,7 +145,7 @@ const cell = (b: Bucket) => (b.den === 0 ? '–' : `${b.num}/${b.den}`);
             .sort((a, b) => b.n - a.n)
             .map((x) => (
               <li>
-                <a href={localePath(lang, `/parti/${x.code.toLowerCase()}/`)}>
+                <a href={localePath(lang, `/parti/${x.code.toLowerCase()}/${term}/`)}>
                   <PartyBadge code={x.code} parties={meta.parties} label="name" />
                 </a>
                 <span class="muted">{x.n}</span>

@@ -1,0 +1,19 @@
+---
+import PartyPage from '../../../../pageviews/PartyPage.astro';
+import { getMeta } from '../../../../lib/data';
+import { termsWithVotes } from '../../../../lib/votes';
+
+// A party's full record exists per term, and only for terms with analysed
+// votes: the record is the comparison, and there is nothing to compare before.
+export function getStaticPaths() {
+  const terms = [...termsWithVotes()];
+  return Object.keys(getMeta().parties).flatMap((code) =>
+    terms.map((term) => ({ params: { code: code.toLowerCase(), term }, props: { partyCode: code } })),
+  );
+}
+
+const { partyCode } = Astro.props;
+const { term } = Astro.params;
+---
+
+<PartyPage lang="en" code={partyCode} term={term!} />

@@ -1,0 +1,132 @@
+---
+/**
+ * The chamber as it was elected: one dot per seat, coloured by party, with the
+ * government's share marked by an arc along the outer edge.
+ *
+ * This is NOT the per-vote chamber (`Hemicycle.astro`), which colours each seat
+ * by how its member voted in one division. It is the standing picture of a
+ * term — who holds how many of the 349 seats and which of them govern — drawn
+ * from the registry's election result, with no vote data involved.
+ *
+ * The government arc can be drawn as arcs along the rim only because a party's
+ * seats are contiguous here (seats are filled in hemicycle order). Parties of a
+ * coalition need not sit next to each other, so each party gets its own arc
+ * segment and adjacent ones simply meet.
+ */
+import { hemicycleLayout } from '../lib/hemicycle';
+import { getMeta, partyInk } from '../lib/data';
+import { chamberSeats, majority, seatsOf, type Government, type Term } from '../lib/terms';
+import { joinList, type Lang } from '../lib/format';
+
+interface Props {
+  lang: Lang;
+  term: Term;
+  /** the government to mark; null draws the seats alone */
+  government?: Government | null;
+}
+const { lang, term, government = null } = Astro.props;
+const sv = lang === 'sv';
+const meta = getMeta();
+const order = meta.hemicycle_order.filter((p) => term.seats[p]);
+const total = order.reduce((n, p) => n + term.seats[p], 0);
+const layout = hemicycleLayout(total);
+
+// seat index → party, in hemicycle order
+const owner: string[] = [];
+const ranges: Record<string, { from: number; to: number }> = {};
+for (const p of order) {
+  ranges[p] = { from: owner.length, to: owner.length + term.seats[p] - 1 };
+  for (let i = 0; i < term.seats[p]; i++) owner.push(p);
+}
+
+const CX = 340, CY = 340;
+/** A point on a circle of radius r at the chamber fraction f (0 = far left). */
+const at = (f: number, r: number) => {
+  const a = Math.PI - Math.PI * f;
+  return { x: CX + r * Math.cos(a), y: CY - r * Math.sin(a) };
+};
+function arc(from: number, to: number, r: number): string {
+  // a hair of clearance at each end, so two parties' arcs read as two
+  const f0 = from / total + 0.004, f1 = (to + 1) / total - 0.004;
+  const p0 = at(f0, r), p1 = at(f1, r);
+  return `M${p0.x.toFixed(1)} ${p0.y.toFixed(1)} A${r} ${r} 0 0 1 ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+}
+const label = (p: string) => at((ranges[p].from + ranges[p].to + 1) / 2 / total, 362);
+
+const gov = government?.coalition.filter((p) => ranges[p]) ?? [];
+const support = government?.support.filter((p) => ranges[p]) ?? [];
+const govSeats = seatsOf(term, gov);
+const backing = govSeats + seatsOf(term, support);
+const aria = sv
+  ? `Riksdagens ${total} mandat efter valet ${term.election.slice(0, 4)}: ${order.map((p) => `${p} ${term.seats[p]}`).join(', ')}`
+  : `The Riksdag’s ${total} seats after the ${term.election.slice(0, 4)} election: ${order.map((p) => `${p} ${term.seats[p]}`).join(', ')}`;
+---
+
+<figure class="seatarc">
+  <svg viewBox="-36 -40 752 398" role="img" aria-label={aria}>
+    {layout.map((seat, i) => (
+      <circle cx={seat.x} cy={seat.y} r={seat.r} fill={meta.parties[owner[i]]?.color ?? '#999'}
+              class={gov.includes(owner[i]) || !government ? undefined : 'out'} />
+    ))}
+    {gov.map((p) => <path class="garc" d={arc(ranges[p].from, ranges[p].to, 335)} />)}
+    {support.map((p) => <path class="garc sup" d={arc(ranges[p].from, ranges[p].to, 335)} />)}
+    {order.map((p) => {
+      const pos = label(p);
+      const color = meta.parties[p]?.color ?? '#444';
+      return (
+        <g>
+          <circle cx={pos.x} cy={pos.y} r="13" fill={color} stroke="#fff" stroke-width="1.5" />
+          <text x={pos.x} y={pos.y} text-anchor="middle" dominant-baseline="central"
+                font-size={p.length > 1 ? 10.5 : 13} font-weight="700" fill={partyInk(color)}>{p}</text>
+        </g>
+      );
+    })}
+    {/* The well of the chamber is empty, so it carries the one sum the dots
+        cannot show at a glance. */}
+    {government ? (
+      <>
+        <text class="big" x={CX} y={CY - 44} text-anchor="middle">{govSeats}</text>
+        <text class="cap" x={CX} y={CY - 14} text-anchor="middle">
+          {sv ? `av ${chamberSeats()} mandat i regeringen` : `of ${chamberSeats()} seats in government`}
+        </text>
+      </>
+    ) : (
+      <>
+        <text class="big" x={CX} y={CY - 44} text-anchor="middle">{total}</text>
+        <text class="cap" x={CX} y={CY - 14} text-anchor="middle">{sv ? 'mandat' : 'seats'}</text>
+      </>
+    )}
+  </svg>
+  {government && (
+    <figcaption>
+      <span class="key"><span class="ln" />{sv ? 'Regeringen' : 'Government'}: {joinList(lang, gov)}</span>
+      {support.length > 0 && (
+        <span class="key"><span class="ln sup" />{sv ? 'Stöd' : 'Support'}: {joinList(lang, support)} ({sv ? `tillsammans ${backing}` : `${backing} together`})</span>
+      )}
+      <span class="key maj">{sv ? `Majoritet kräver ${majority()}` : `A majority takes ${majority()}`}</span>
+    </figcaption>
+  )}
+</figure>
+
+<style>
+  .seatarc { margin: 0; }
+  .seatarc svg { width: 100%; height: auto; display: block; }
+  /* Opposition seats step back rather than disappear: the picture is still the
+     whole chamber, with the governing share standing forward of it. */
+  .seatarc circle.out { opacity: 0.42; }
+  .garc { fill: none; stroke: var(--ink); stroke-width: 5; stroke-linecap: round; }
+  .garc.sup { stroke-dasharray: 2 9; }
+  .big {
+    font-family: var(--display); font-weight: 700; font-size: 62px; fill: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .cap { font-size: 17px; fill: var(--ink-2); }
+  .seatarc figcaption {
+    display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; justify-content: center;
+    margin-top: 0.5rem; font-size: 0.84rem; color: var(--ink-2); max-width: none;
+  }
+  .key { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
+  .key.maj { color: var(--muted); }
+  .ln { display: inline-block; width: 1.3rem; height: 0; border-top: 4px solid var(--ink); border-radius: 2px; }
+  .ln.sup { border-top-style: dotted; }
+</style>

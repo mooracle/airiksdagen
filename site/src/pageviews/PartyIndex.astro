@@ -19,6 +19,9 @@ import {
   corpusCitationStats,
 } from '../lib/data';
 import { docTitle } from '../lib/doctext';
+import { currentTerm, formedGovernment, listTermsNewestFirst, previousTerm, roleInTerm, termLabel } from '../lib/terms';
+import { termsWithVotes } from '../lib/votes';
+import { dateLong, joinList, signed } from '../lib/format';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
 interface Props { lang: Lang }
@@ -31,11 +34,23 @@ const order = meta.hemicycle_order;
 /** p6 gap per party, explicit tier — the same number /parti/[code] leads with.
  * The cards used to show vote-agreement %, so the index and the detail page
  * headlined different measurements of the same party. */
+// Two different things on each card, kept visibly apart. The party's standing
+// is NOW — seats and role in the sitting Riksdag, from the registry. The figure
+// is a TERM's: the newest one with analysed votes, named beside the number.
+// They are usually different terms for the first months after an election, and
+// a card that ran them together would put last term's figure under this term's
+// government.
+const now = currentTerm();
+const before = previousTerm(now);
+const govNow = formedGovernment(now);
+const ROLE = { government: 'role.government', support: 'role.support', opposition: 'role.opposition' } as const;
+const analysed = termsWithVotes();
+const figTerm = listTermsNewestFirst().find((x) => analysed.has(x.id))?.id ?? now.id;
 const gap = getAggregate<{
   per_party: Record<string, { explicit: { n: number; gap: number; gap_rate: number | null } }>;
-}>('gap');
+}>('gap', figTerm);
 /** Fallback for pre-p6 exports, which carry no gap at all. */
-const summary = getAggregate<{ per_party: Record<string, { agreement: number; n: number }> }>('summary');
+const summary = getAggregate<{ per_party: Record<string, { agreement: number; n: number }> }>('summary', figTerm);
 
 const partyName = (code: string): string => meta.parties[code.toUpperCase()]?.name ?? code.toUpperCase();
 const docLabel = (slug: string): string => docTitle(slug, { sv, partyName });
@@ -75,7 +90,17 @@ const citedTotal = {
       which is most of the ink on the row and the one part of it that never
       varies. What a reader compares here is eight percentages; the cards should
       carry the percentages. */}
-  <p class="gridlbl">{hasGap ? t('party.cardGap') : t('party.cardAgreement')}</p>
+  {govNow && (
+    <p class="nowline">
+      {sv
+        ? `Riksdagen ${termLabel(now.id)}: regeringen ${govNow.name} består av ${joinList(lang, govNow.coalition)}${govNow.support.length ? `, med stöd av ${joinList(lang, govNow.support)}` : ''}${govNow.start_planned ? ` och tillträder ${dateLong(lang, govNow.start)}` : ''}. Övriga partier är i opposition.`
+        : `The Riksdag ${termLabel(now.id)}: the ${govNow.name} government is made up of ${joinList(lang, govNow.coalition)}${govNow.support.length ? `, supported by ${joinList(lang, govNow.support)}` : ''}${govNow.start_planned ? ` and is due to take office on ${dateLong(lang, govNow.start)}` : ''}. The other parties are in opposition.`}
+    </p>
+  )}
+  <p class="gridlbl">
+    {hasGap ? t('party.cardGap') : t('party.cardAgreement')}
+    {' — '}{sv ? `mandatperioden ${termLabel(figTerm)}` : `the ${termLabel(figTerm)} term`}
+  </p>
 
   <div class="pgrid">
     {order.map((code) => {
@@ -88,10 +113,15 @@ const citedTotal = {
         <a class="card pcard" href={localePath(lang, `/parti/${code.toLowerCase()}/`)}
            style={`--pc:${meta.parties[code]?.color ?? 'var(--muted)'}`}>
           <PartyBadge code={code} parties={meta.parties} label="name" size={26} />
+          <span class="pnow">
+            <b>{now.seats[code] ?? 0}</b> {sv ? 'mandat' : 'seats'}
+            {before && <span class="muted"> ({signed((now.seats[code] ?? 0) - (before.seats[code] ?? 0))})</span>}
+            {roleInTerm(code, now) && <> · {t(ROLE[roleInTerm(code, now)!])}</>}
+          </span>
           {shown && (
             <span class="stat">
               <span class="num">{(shown.pct * 100).toFixed(0)}<small>%</small></span>
-              <span class="meta">n = {num(shown.n)}</span>
+              <span class="meta">{termLabel(figTerm)} · n = {num(shown.n)}</span>
             </span>
           )}
         </a>
@@ -102,7 +132,7 @@ const citedTotal = {
   {/* The comparative tables are one click away and named, rather than silently
       absent for anyone who remembers them being on this page. */}
   <p class="crosslink">
-    <a href={localePath(lang, '/analys/')}>{t('party.toAnalysis')} →</a>
+    <a href={localePath(lang, `/analys/${figTerm}/`)}>{t('party.toAnalysis')} ({termLabel(figTerm)}) →</a>
   </p>
 
   <p class="eyebrow">{t('party.secDocs')}</p>
@@ -213,6 +243,8 @@ const citedTotal = {
       margin: 0 0 0.6rem; font-size: 0.9rem; color: var(--ink-2);
     }
     .pcard .meta { display: block; margin-top: 0.2rem; }
+    .pnow { font-size: 0.88rem; color: var(--ink-2); margin-top: -0.3rem; }
+    .nowline { color: var(--ink-2); max-width: 68ch; }
 
     .crosslink { margin: 1.2rem 0 0; }
 

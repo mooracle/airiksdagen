@@ -22,11 +22,11 @@ import { getMeta, getAggregate, type AreaStats } from '../lib/data';
 import { agreementColor, EMPTY_FILL } from '../lib/scale';
 import { useTranslations, type Lang } from '../i18n/ui';
 
-interface Props { lang: Lang }
-const { lang } = Astro.props;
+interface Props { lang: Lang; term: string }
+const { lang, term } = Astro.props;
 const t = useTranslations(lang);
 const meta = getMeta();
-const stats = getAggregate<AreaStats>('by_area');
+const stats = getAggregate<AreaStats>('by_area', term);
 const order = meta.hemicycle_order.filter((p) => stats?.per_party[p]);
 
 /** Cells thinner than this are excluded from the strongest/weakest ranking. The

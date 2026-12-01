@@ -61,9 +61,11 @@ const graphJson = graph && JSON.stringify(graph).replace(/</g, '\\u003c');
 // active nav: mark the link whose section contains the current URL, so the
 // gold underline tracks where you are (Home matches only exactly).
 const cur = Astro.url.pathname.replace(/\/+$/, '') || '/';
-function navCurrent(canonicalPath: string): 'page' | undefined {
-  const target = localePath(lang, canonicalPath).replace(/\/+$/, '') || '/';
-  const active = canonicalPath === '/' ? cur === target : cur === target || cur.startsWith(target + '/');
+function navCurrent(...canonicalPaths: string[]): 'page' | undefined {
+  const active = canonicalPaths.some((canonicalPath) => {
+    const target = localePath(lang, canonicalPath).replace(/\/+$/, '') || '/';
+    return canonicalPath === '/' ? cur === target : cur === target || cur.startsWith(target + '/');
+  });
   return active ? 'page' : undefined;
 }
 ---
@@ -111,30 +113,35 @@ function navCurrent(canonicalPath: string): 'page' | undefined {
           <img class="brand-mark" src={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/logomark.svg`}
                alt="" width="100" height="52" aria-hidden="true" /> {t('site.title')}
         </a>
+        {/* Six entries, in the order a reader narrows down: what was decided,
+            about what, by whom, under which Riksdag — then the comparative
+            analysis and the method. A decision page lives under "Voteringar":
+            it is the same material, one level up. */}
         <div class="links">
-          <a href={localePath(lang, '/fall/')} aria-current={navCurrent('/fall/')}>{t('nav.cases')}</a>
-          <a href={localePath(lang, '/analys/')} aria-current={navCurrent('/analys/')}>{t('nav.analysis')}</a>
-          {/* Koalition folded into Parties — same question, one entry. */}
+          <a href={localePath(lang, '/fall/')} aria-current={navCurrent('/fall/', '/beslut/')}>{t('nav.cases')}</a>
+          <a href={localePath(lang, '/amne/')} aria-current={navCurrent('/amne/')}>{t('nav.topics')}</a>
           <a href={localePath(lang, '/parti/')} aria-current={navCurrent('/parti/')}>{t('nav.parties')}</a>
+          <a href={localePath(lang, '/mandatperiod/')} aria-current={navCurrent('/mandatperiod/')}>{t('nav.terms')}</a>
+          <a href={localePath(lang, '/analys/')} aria-current={navCurrent('/analys/')}>{t('nav.analysis')}</a>
           <a href={localePath(lang, '/om/')} aria-current={navCurrent('/om/')}>{t('nav.about')}</a>
-          <div class="langswitch" role="group" aria-label={t('nav.langLabel')}>
-            {(['sv', 'en'] as Lang[]).map((l) => (
-              l === lang ? (
-                <span aria-current="true" title={languages[l]}>{l.toUpperCase()}</span>
-              ) : (
-                /* hreflang (not lang) marks the TARGET language: the accessible
-                   name below is written in the CURRENT page's language, so lang
-                   here would make a screen reader mispronounce it. */
-                <a
-                  href={localePath(l, path)}
-                  hreflang={l}
-                  rel="alternate"
-                  aria-label={`${t('nav.langSwitch')} ${languages[l]}`}
-                  title={languages[l]}
-                >{l.toUpperCase()}</a>
-              )
-            ))}
-          </div>
+        </div>
+        <div class="langswitch" role="group" aria-label={t('nav.langLabel')}>
+          {(['sv', 'en'] as Lang[]).map((l) => (
+            l === lang ? (
+              <span aria-current="true" title={languages[l]}>{l.toUpperCase()}</span>
+            ) : (
+              /* hreflang (not lang) marks the TARGET language: the accessible
+                 name below is written in the CURRENT page's language, so lang
+                 here would make a screen reader mispronounce it. */
+              <a
+                href={localePath(l, path)}
+                hreflang={l}
+                rel="alternate"
+                aria-label={`${t('nav.langSwitch')} ${languages[l]}`}
+                title={languages[l]}
+              >{l.toUpperCase()}</a>
+            )
+          ))}
         </div>
       </nav>
     </header>
@@ -341,9 +348,11 @@ function navCurrent(canonicalPath: string): 'page' | undefined {
     border-bottom: 2px solid var(--gold);
     box-shadow: 0 8px 22px -18px rgb(0 0 0 / 0.75);
   }
+  /* Brand, links, language — one row. The links take the slack and sit against
+     the language control, so the brand keeps the left edge to itself. */
   header nav {
-    max-width: 1120px; margin: 0 auto; padding: 0.7rem 1.3rem;
-    display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+    max-width: var(--measure); margin: 0 auto; padding: 0.7rem 1.3rem;
+    display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.4rem 1.4rem;
   }
   header nav .brand {
     font-weight: 700; font-size: 1.24rem; color: #fff; text-decoration: none;
@@ -352,10 +361,10 @@ function navCurrent(canonicalPath: string): 'page' | undefined {
   /* Taller than the old glyph mark: the chamber is a wide, detailed drawing and
      needs the height to stay readable rather than becoming a coloured smear. */
   header nav .brand-mark { height: 1.4em; width: auto; vertical-align: -0.2em; margin-right: 0.4em; }
-  header nav .links { display: flex; gap: 1.15rem; flex-wrap: wrap; align-items: center; }
+  header nav .links { display: flex; gap: 1.25rem; align-items: center; justify-content: flex-end; }
   header nav .links a {
     color: #c2ccd3; text-decoration: none; font-size: 0.94rem; position: relative;
-    padding: 0.15rem 0; transition: color 0.15s ease;
+    padding: 0.15rem 0; transition: color 0.15s ease; white-space: nowrap;
   }
   header nav .links a:hover { color: #fff; }
   header nav .links a[aria-current] { color: #fff; }
@@ -366,30 +375,43 @@ function navCurrent(canonicalPath: string): 'page' | undefined {
   /* Language switcher: a segmented control showing BOTH languages with the
      current one marked, rather than a lone link to "the other" one — which
      never revealed what you were currently reading. */
-  /* Scoped under .links deliberately: `nav .links a` (0,1,2) outranks a plain
-     `nav .langswitch > *` (0,1,1), so the link half alone inherited the nav's
-     0.94rem font and zero side padding while the current half kept these —
-     the two segments rendered at different sizes. Two classes wins the cascade
-     for both children, so the control is styled as one unit. */
-  header nav .links .langswitch {
-    display: inline-flex; align-items: stretch; margin-left: 0.25rem;
+  header nav .langswitch {
+    display: inline-flex; align-items: stretch;
     border: 1px solid #45535e; border-radius: 6px; overflow: hidden;
     font-weight: 600; letter-spacing: 0.03em;
   }
-  header nav .links .langswitch > * {
+  header nav .langswitch > * {
     display: flex; align-items: center; padding: 0.18rem 0.62rem;
     font-size: 0.78rem; line-height: 1.5; text-decoration: none;
     transition: background 0.15s ease, color 0.15s ease;
   }
-  header nav .links .langswitch > * + * { border-left: 1px solid #45535e; }
+  header nav .langswitch > * + * { border-left: 1px solid #45535e; }
   /* current language: filled, not a link */
-  header nav .links .langswitch > [aria-current] { background: var(--gold); color: #2b2205; cursor: default; }
+  header nav .langswitch > [aria-current] { background: var(--gold); color: #2b2205; cursor: default; }
   /* the other language: a real link, so it is crawlable and obviously clickable */
-  header nav .links .langswitch > a { color: #c2ccd3; }
-  header nav .links .langswitch > a:hover { background: #263340; color: #fff; }
-  header nav .links .langswitch > a:focus-visible { outline: 2.5px solid var(--gold); outline-offset: -3px; }
-  /* the nav's active-page underline must not bleed into the switcher */
-  header nav .links .langswitch > a[aria-current]::after { content: none; }
+  header nav .langswitch > a { color: #c2ccd3; }
+  header nav .langswitch > a:hover { background: #263340; color: #fff; }
+  header nav .langswitch > a:focus-visible { outline: 2.5px solid var(--gold); outline-offset: -3px; }
+  /* Below this the six links stop fitting beside the brand. They drop to their
+     own row and scroll sideways instead of wrapping: a sticky header three rows
+     tall covers a fifth of a phone screen. The row is flush with the screen
+     edge on both sides, so a cut-off last word is what says there is more. */
+  @media (max-width: 900px) {
+    header nav { grid-template-columns: 1fr auto; padding-bottom: 0; }
+    /* Placed by name, not by source order: the links come before the language
+       control in the markup (so they are reached first by keyboard), and
+       auto-placement then put the control on a third row of its own, stretched
+       to the full width. */
+    header nav .brand { grid-area: 1 / 1; }
+    header nav .langswitch { grid-area: 1 / 2; justify-self: end; }
+    header nav .links {
+      grid-area: 2 / 1 / 3 / -1; justify-content: flex-start; gap: 1.2rem;
+      overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+      margin: 0 -1.3rem; padding: 0.35rem 1.3rem 0.6rem;
+    }
+    header nav .links::-webkit-scrollbar { display: none; }
+    header nav .links a[aria-current]::after { bottom: -0.3rem; }
+  }
 
   main { max-width: var(--measure); margin: 0 auto; padding: 1.8rem 1.3rem 4.5rem; }
 

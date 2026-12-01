@@ -1,14 +1,38 @@
 ---
+/**
+ * The vote browser: /fall/.
+ *
+ * Search and filter every vote, shown grouped under the decision it belongs to.
+ * A flat list of votes repeats itself — one committee report can hold twenty,
+ * all dated the same day — so the list is decisions, each with the votes that
+ * matched beneath it.
+ *
+ * One term at a time by default. The index is a file per term and language
+ * (/data/votes/<term>.<lang>.json, built from lib/votes.ts), and the term picker
+ * decides which one is loaded; "all terms" loads them side by side for a search
+ * that should not care which Riksdag it was. Counts shown are counts of rows in
+ * the list, never rates.
+ */
 import Base from '../layouts/Base.astro';
 import { getMeta, partyInk } from '../lib/data';
+import { defaultTerm, listTermsNewestFirst, termLabel } from '../lib/terms';
+import { termsWithVotes, votesOfTerm } from '../lib/votes';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const t = useTranslations(lang);
 const meta = getMeta();
-const indexUrl = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/data/cases-index.json`;
+const dataBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/data/votes/`;
 const caseBase = localePath(lang, '/fall/');
+const decisionBase = localePath(lang, '/beslut/');
+
+const analysed = termsWithVotes();
+const TERMS = listTermsNewestFirst().map((x) => ({ id: x.id, label: termLabel(x.id), has: analysed.has(x.id) }));
+// The term the page opens on: the registry's default when it has votes, else
+// the newest one that does.
+const START = analysed.has(defaultTerm().id) ? defaultTerm().id : TERMS.find((x) => x.has)?.id ?? '';
+const startCount = START ? votesOfTerm(START).length : 0;
 
 // Party color + readable ink + name, passed to the client island so it can draw
 // the same identity discs (<PartyBadge>) that the rest of the site uses.
@@ -23,52 +47,39 @@ const PARTY = Object.fromEntries(
 // left-to-right the badges and every party table on the site use.
 const PARTY_ORDER = meta.hemicycle_order;
 
-// policy_area code -> localized label, for the topic filter (value stays the
-// language-independent code; only the label is localized).
-const POLICY: Record<string, string> = Object.fromEntries(
-  Object.entries(meta.policy_areas || {}).map(([code, l]) => [code, l[lang]]),
-);
+const KIND = {
+  budget: t('kind.budget'), proposition: t('kind.proposition'), skrivelse: t('kind.skrivelse'), motion: '', other: '',
+};
 
-// Strings the inline island needs (column headers are rendered server-side below).
+// Strings the inline island needs.
 const TR = {
   showing: t('browser.showing'), of: t('browser.of'), cases: t('browser.cases'),
   prev: t('browser.prev'), next: t('browser.next'), noResults: t('browser.noResults'),
   allMatch: t('browser.allMatch'), missTip: t('browser.missTip'), noAi: t('browser.noAi'),
   missTipX: t('browser.missTipX'), flipTip: t('browser.flipTip'),
+  decisions: lang === 'sv' ? 'beslut' : 'decisions',
+  inN: lang === 'sv' ? 'i' : 'in',
+  item: lang === 'sv' ? 'p.' : 'item',
+  whole: t('decision.open'),
+  loadError: lang === 'sv' ? 'Kunde inte hämta voteringarna.' : 'Could not load the votes.',
 };
 ---
 
 <Base lang={lang} title={t('browser.title')} description={t('meta.desc.browser')} path="/fall/">
   <div class="cb">
     <p class="eyebrow">{t('home.kicker')}</p>
-    {/* The count is the live, post-filter total — it was a static 2,539 in the
-        heading plus a separate "showing 1–50 of 2,539" line, so the number you
-        actually cared about (how many matched) was the one not in the title.
-        Server-rendered with the full total so it is correct before the island
-        boots and for crawlers. */}
-    <h1>{t('browser.title')} <span class="muted count" id="count">({meta.n_cases})</span></h1>
+    {/* The count is the live, post-filter total. Server-rendered with the
+        opening term's total so it is correct before the island boots. */}
+    <h1>{t('browser.title')} <span class="muted count" id="count">({startCount.toLocaleString(lang === 'sv' ? 'sv-SE' : 'en-GB')})</span></h1>
 
     {/* Toolbar, two rows split by what they ask rather than by what fits:
 
-          which cases   search + when + which committee + which subject
+          which votes   search + which Riksdag + when + which committee + subject
           plan vs röst  which party + the three divergence flags
 
-        The second row is titled with the table's own column header, because it
-        filters exactly that column — and the party picker belongs there, not up
-        with the subject filters, since choosing a party re-scopes the three
-        flags beside it to that party.
-
-        Cramming all eight onto one line was tried and abandoned: it forced every
-        picker below the width of its own placeholder ("Alla ämnesom…"), which
-        cost more clarity than the saved row was worth.
-
-        The riksmöte select is gone — it partitioned the same axis as the month
-        select (a riksmöte is just a span of months), so the two could be set to
-        contradict each other and return nothing. Months alone cover it.
-
         Every control carries a leading icon, and the three flag icons are the
-        three marks the table itself draws (disc → ringed disc → ⇄), so the pills
-        double as the legend for the column they filter. */}
+        three marks the list itself draws (disc → ringed disc → ⇄), so the pills
+        double as the legend for the marks they filter. */}
     <div class="toolbar">
       <div class="tbrow">
       <div class="searchline">
@@ -80,6 +91,25 @@ const TR = {
         {/* Hint for the "/" shortcut; hidden once the field has focus. */}
         <kbd class="slashkey" aria-hidden="true">/</kbd>
       </div>
+
+      {/* Which Riksdag. First among the pickers because it decides what the
+          others can offer: the months, committees and topics below are the
+          chosen term's. A term with no analysed votes is listed and disabled,
+          so its absence from the results is explained rather than silent. */}
+      <span class="sel">
+        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <path d="M2 13.2a6 6 0 0 1 12 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+          <path d="M5 13.2a3 3 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+        </svg>
+        <select id="term" aria-label={t('term.label')}>
+          {TERMS.map((x) => (
+            <option value={x.id} disabled={!x.has} selected={x.id === START}>
+              {x.label}{!x.has && ` — ${t('term.noVotes').toLowerCase()}`}
+            </option>
+          ))}
+          {TERMS.filter((x) => x.has).length > 1 && <option value="all">{lang === 'sv' ? 'Alla mandatperioder' : 'All terms'}</option>}
+        </select>
+      </span>
 
       <span class="sel">
         <svg class="ic" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
@@ -191,38 +221,36 @@ const TR = {
       </div>
     </div>
 
-    {/* Screen readers still need the change announced; sighted users read it off
-        the heading, so the sentence lives in an off-screen live region. */}
-    <p class="sr-only" id="summary" aria-live="polite"></p>
+    {/* What the list currently holds, in words: votes, and the decisions they
+        sit in. Also the live region a screen reader hears on every change. */}
+    <p class="tally muted" id="summary" aria-live="polite"></p>
 
-    <div class="table-wrap card flush">
-      <table class="compare browser-table">
-        <thead>
-          <tr>
-            <th class="c-date">{t('browser.col.date')}</th>
-            <th class="c-title">{t('browser.col.case')}</th>
-            <th class="c-ref">{t('browser.col.ref')}</th>
-            <th class="c-ai">{t('browser.col.ai')}</th>
-          </tr>
-        </thead>
-        <tbody id="rows"></tbody>
-      </table>
-      {/* Legend sits under the rows it explains, where a table legend belongs —
-          it was competing with the result count for space above the table. */}
-      <p class="note hint">{t('browser.hint')}</p>
-    </div>
+    <ol class="glist" id="rows"></ol>
+    <p class="note hint">{t('browser.hint')}</p>
+    <noscript>
+      <p class="card quiet">{lang === 'sv'
+        ? 'Listan byggs med JavaScript. Utan det når du samma voteringar via ämnessidorna och månadssidorna.'
+        : 'This list is built with JavaScript. Without it, the same votes are reachable through the topic pages and the month pages.'}
+        {' '}<a href={localePath(lang, '/amne/')}>{t('topic.title')} →</a>
+      </p>
+    </noscript>
 
-    <nav class="pager" id="pager" aria-label="Sidnavigering" hidden></nav>
+    <nav class="pager" id="pager" aria-label={lang === 'sv' ? 'Sidnavigering' : 'Pagination'} hidden></nav>
   </div>
 
-  <script is:inline define:vars={{ indexUrl, caseBase, lang, PARTY, PARTY_ORDER, POLICY, TR }}>
-    const PAGE = 50;
+  <script is:inline define:vars={{ dataBase, caseBase, decisionBase, lang, PARTY, PARTY_ORDER, KIND, TR, TERMS, START }}>
+    // Decisions per page. A decision is one to twenty-odd votes, so a page is
+    // somewhere between twenty rows and a couple of hundred — the unit a reader
+    // pages through is the decision, and it is never split across pages.
+    const PAGE = 20;
     const LOCALE = lang === 'sv' ? 'sv-SE' : 'en-GB';
-    let rows = [];
-    let filtered = [];
+    let rows = [];      // every vote of the loaded term(s)
+    let groups = [];    // the filtered votes, grouped by decision
+    let nVotes = 0;
     let page = 1;
 
     const q = document.getElementById('q');
+    const termSel = document.getElementById('term');
     const month = document.getElementById('month');
     const utskott = document.getElementById('utskott');
     const area = document.getElementById('area');
@@ -236,22 +264,19 @@ const TR = {
     const disagreex = document.getElementById('disagreex');
     const flip = document.getElementById('flip');
     const clearBtn = document.getElementById('clear');
-    const tbody = document.getElementById('rows');
+    const list = document.getElementById('rows');
     const summary = document.getElementById('summary');
     const count = document.getElementById('count');
     const pager = document.getElementById('pager');
     const controls = document.querySelector('.toolbar');
+    const FIRST_LABEL = { month: month.options[0].textContent, utskott: utskott.options[0].textContent, area: area.options[0].textContent };
 
-    // "2026-06" -> "juni 2026" in the page's own language. The raw ISO stamps in
-    // the month dropdown were the least readable thing in the toolbar.
-    const monthFmt = new Intl.DateTimeFormat(lang === 'sv' ? 'sv-SE' : 'en-GB', {
-      month: 'long', year: 'numeric', timeZone: 'UTC',
-    });
+    const monthFmt = new Intl.DateTimeFormat(LOCALE, { month: 'long', year: 'numeric', timeZone: 'UTC' });
     const monthLabel = (m) => {
       const label = monthFmt.format(new Date(`${m}-01T00:00:00Z`));
       return label.charAt(0).toUpperCase() + label.slice(1);
     };
-
+    const nf = (n) => n.toLocaleString(LOCALE);
     const norm = (s) => s.toLowerCase();
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -326,11 +351,61 @@ const TR = {
       if (!pmenu.hidden && !pdrop.contains(e.target)) openMenu(false);
     });
 
+    // ── data ──────────────────────────────────────────────────────────────
+    // One file per term, fetched on demand and kept. Rows arrive as positional
+    // arrays (see src/pages/data/votes/[file].json.ts):
+    //   d: [dok_id, bet, datum, utskott, area, kind, title]
+    //   v: [id, decision index, punkt, title, ja, nej, miss[], missx[], flip, hasAi, search]
+    const cache = new Map();
+    let AREAS = {};
+    function loadTerm(id) {
+      if (!cache.has(id)) {
+        cache.set(id, fetch(`${dataBase}${id}.${lang}.json`).then((r) => {
+          if (!r.ok) throw new Error(String(r.status));
+          return r.json();
+        }).then((data) => {
+          Object.assign(AREAS, data.areas);
+          const ds = data.d.map(([dok, bet, datum, utskott, area, kind, title]) =>
+            ({ dok, bet, datum, utskott, area, kind, title, term: id, total: 0 }));
+          const vs = data.v.map(([vid, di, punkt, title, ja, nej, miss, missx, fl, hasAi, search]) => {
+            const d = ds[di];
+            d.total += 1;
+            return {
+              id: vid, d, punkt, title, ja, nej, miss, missx, flip: !!fl, hasAi: !!hasAi,
+              hay: norm(`${title} ${d.title} ${d.bet}`) + (search ? ' ' + search : ''),
+            };
+          });
+          return vs;
+        }));
+      }
+      return cache.get(id);
+    }
+    const loadSelection = (sel) =>
+      sel === 'all'
+        ? Promise.all(TERMS.filter((x) => x.has).map((x) => loadTerm(x.id))).then((parts) => parts.flat())
+        : loadTerm(sel);
+
+    // The three pickers that depend on the loaded term. Rebuilt on every term
+    // change, keeping a selection that still exists in the new term.
+    function fillOptions() {
+      const refill = (el, first, opts) => {
+        const keep = el.value;
+        el.innerHTML = '';
+        el.appendChild(new Option(first, ''));
+        for (const [value, label] of opts) el.appendChild(new Option(label, value));
+        el.value = opts.some(([v]) => v === keep) ? keep : '';
+      };
+      refill(utskott, FIRST_LABEL.utskott, [...new Set(rows.map((r) => r.d.utskott))].sort().map((u) => [u, u]));
+      refill(area, FIRST_LABEL.area, [...new Set(rows.map((r) => r.d.area).filter(Boolean))]
+        .map((code) => [code, AREAS[code] || code]).sort((a, b) => a[1].localeCompare(b[1], lang)));
+      refill(month, FIRST_LABEL.month, [...new Set(rows.map((r) => r.d.datum.slice(0, 7)))].sort().reverse()
+        .map((m) => [m, monthLabel(m)]));
+    }
+
+    // ── rendering ─────────────────────────────────────────────────────────
     // `strong` marks an explicit-tier divergence: the plan stated the commitment
-    // outright and the party still voted the other way. Drawn with a dark ring so
-    // the graded evidence is visible at a glance without a second column.
-    // `dim` fades the parties you did not filter on, so the one you did picks
-    // itself out of a row of up to eight discs.
+    // outright and the party still voted the other way. `dim` fades the parties
+    // you did not filter on.
     function badge(code, strong, dim) {
       const p = PARTY[code] || { color: '#888', ink: '#fff', name: code };
       const size = 20;
@@ -341,37 +416,44 @@ const TR = {
       return `<span class="${cls}" style="--pb:${p.color};--pb-ink:${p.ink};width:${size}px;height:${size}px;font-size:${font}px" title="${tip}" role="img" aria-label="${tip}">${code}</span>`;
     }
 
-    // The party discs make the count self-evident, so no N/N score is shown:
-    // divergence rows list the diverging parties; a full match shows a check.
     function aiCell(r) {
-      // `ai-lbl` spells the mark out in words. It is hidden on desktop, where the
-      // column header says what the column is; on a phone that header is gone
-      // and a lone ✓ in a card has nothing to attach itself to.
-      if (!r.hasAi)
-        return `<span class="ai-cell"><span class="muted na" title="${esc(TR.noAi)}">—</span><span class="ai-lbl muted">${esc(TR.noAi)}</span></span>`;
-      const miss = r.miss || [];
-      if (!miss.length)
-        return `<span class="ai-cell allmatch" title="${esc(TR.allMatch)}"><span class="ok" aria-hidden="true">✓</span><span class="ai-lbl">${esc(TR.allMatch)}</span></span>`;
-      const strong = new Set(r.missx || []);
-      return `<span class="ai-cell"><span class="misses" title="${esc(TR.missTip)}">${miss.map((c) => badge(c, strong.has(c), partyValue && c !== partyValue)).join('')}</span></span>`;
+      if (!r.hasAi) return `<span class="v-ai muted" title="${esc(TR.noAi)}">—</span>`;
+      if (!r.miss.length)
+        return `<span class="v-ai allmatch" title="${esc(TR.allMatch)}"><span class="ok" aria-hidden="true">✓</span><span class="sr-only">${esc(TR.allMatch)}</span></span>`;
+      const strong = new Set(r.missx);
+      return `<span class="v-ai misses" title="${esc(TR.missTip)}">${r.miss.map((c) => badge(c, strong.has(c), partyValue && c !== partyValue)).join('')}</span>`;
     }
 
-    function rowHTML(r) {
-      const title = esc((lang === 'en' && r.rubrik_en) || r.rubrik || r.titel);
-      // ⇄ trails the case title rather than sitting with the party discs: it is
-      // a property of the division as a whole — the chamber's answer would not
-      // have survived — not of any one party's badge, and reading it off the
-      // subject line is what you want when scanning for the consequential ones.
+    function voteHTML(r) {
+      // ⇄ trails the title: it is a property of the vote as a whole — the
+      // chamber's answer would not have survived — not of any one party's disc.
       const mark = r.flip
         ? ` <span class="flipmark" title="${esc(TR.flipTip)}" role="img" aria-label="${esc(TR.flipTip)}">⇄</span>`
         : '';
+      const side = r.ja > r.nej ? 'Ja' : r.nej > r.ja ? 'Nej' : '';
       return (
-        `<tr>` +
-        `<td class="c-date muted">${r.datum}</td>` +
-        `<td class="c-title"><a href="${caseBase}${r.id}/">${title}</a>${mark}</td>` +
-        `<td class="c-ref muted">${esc(r.bet)} <span class="pt">p.${r.punkt}</span></td>` +
-        `<td class="c-ai">${aiCell(r)}</td>` +
-        `</tr>`
+        `<li>` +
+        `<span class="v-pt muted">${esc(TR.item)}${lang === 'sv' ? '' : ' '}${r.punkt}</span>` +
+        `<span class="v-main"><a href="${caseBase}${r.id}/">${esc(r.title)}</a>${mark}</span>` +
+        `<span class="v-res" data-out="${side}">${r.ja}–${r.nej}</span>` +
+        aiCell(r) +
+        `</li>`
+      );
+    }
+
+    function groupHTML(g) {
+      const d = g.d;
+      const kind = KIND[d.kind] ? `<span class="g-kind" data-kind="${d.kind}">${esc(KIND[d.kind])}</span>` : '';
+      const part = g.votes.length < d.total ? ` <span class="g-part">${g.votes.length}/${d.total}</span>` : '';
+      return (
+        `<li class="grp">` +
+        `<div class="g-head">` +
+        `<span class="g-date">${d.datum}</span>` +
+        `<a class="g-title" href="${decisionBase}${d.dok}/">${esc(d.title)}</a>` +
+        `<span class="g-ref">${kind}${esc(d.bet)}${part}</span>` +
+        `</div>` +
+        `<ul class="g-votes">${g.votes.map(voteHTML).join('')}</ul>` +
+        `</li>`
       );
     }
 
@@ -408,92 +490,79 @@ const TR = {
     }
 
     function render() {
-      const total = Math.max(1, Math.ceil(filtered.length / PAGE));
+      const total = Math.max(1, Math.ceil(groups.length / PAGE));
       if (page > total) page = total;
-      count.textContent = `(${filtered.length.toLocaleString(lang === 'sv' ? 'sv-SE' : 'en-GB')})`;
-      if (filtered.length === 0) {
-        tbody.innerHTML = `<tr><td class="empty muted" colspan="4">${esc(TR.noResults)}</td></tr>`;
+      count.textContent = `(${nf(nVotes)})`;
+      if (groups.length === 0) {
+        list.innerHTML = `<li class="empty muted">${esc(TR.noResults)}</li>`;
         summary.textContent = `0 ${TR.cases}`;
         renderPager(1);
         return;
       }
       const start = (page - 1) * PAGE;
-      const slice = filtered.slice(start, start + PAGE);
-      tbody.innerHTML = slice.map(rowHTML).join('');
-      summary.textContent = `${TR.showing} ${start + 1}–${start + slice.length} ${TR.of} ${filtered.length} ${TR.cases}`;
+      list.innerHTML = groups.slice(start, start + PAGE).map(groupHTML).join('');
+      summary.textContent = `${nf(nVotes)} ${TR.cases} ${TR.inN} ${nf(groups.length)} ${TR.decisions}`
+        + (total > 1 ? ` · ${TR.showing} ${nf(start + 1)}–${nf(Math.min(start + PAGE, groups.length))}` : '');
       renderPager(total);
     }
 
     // Which divergence list the party filter reads. Plain "plan ≠ vote" by
     // default; the two stronger toggles narrow it to the explicit-tier subset,
     // so ticking one asks the same question of the selected party rather than
-    // of the row as a whole. `flip` additionally keeps the row-level test below
-    // — with a party picked that reads "this party was one of the movers whose
-    // broken commitments would have reversed the chamber", which is what the
-    // published counterfactual supports; it never claims the party flipped it
-    // single-handedly.
-    const partyScope = (r) =>
-      (disagreex.checked || flip.checked ? r.missx : r.miss) || [];
+    // of the row as a whole.
+    const partyScope = (r) => (disagreex.checked || flip.checked ? r.missx : r.miss);
 
-    // Facet counts on the party menu: how many rows each party would yield with
-    // every *other* control left where it is. Recomputed on each apply, so a
-    // number never disagrees with the list it leads to.
+    // Facet counts on the party menu: how many votes each party would yield with
+    // every *other* control left where it is.
     function labelParties(base) {
       const n = Object.fromEntries(PARTY_ORDER.map((c) => [c, 0]));
       for (const r of base) for (const c of partyScope(r)) if (c in n) n[c]++;
       for (const it of pitems) {
         const code = it.dataset.party;
         if (!code) continue;
-        it.querySelector('.n').textContent = n[code].toLocaleString(LOCALE);
+        it.querySelector('.n').textContent = nf(n[code]);
         it.classList.toggle('zero', n[code] === 0);
       }
     }
 
     function apply() {
-      const term = norm(q.value.trim());
-      const active = !!(term || month.value || utskott.value || area.value || partyValue
+      const needle = norm(q.value.trim());
+      const active = !!(needle || month.value || utskott.value || area.value || partyValue
         || disagree.checked || disagreex.checked || flip.checked);
       clearBtn.hidden = !active;
-      // Everything except the party select — the base both the facet counts and
-      // the final list are built from.
       const base = rows.filter((r) => {
-        if (month.value && !r.datum.startsWith(month.value)) return false;
-        if (utskott.value && r.utskott !== utskott.value) return false;
-        if (area.value && r.policy_area !== area.value) return false;
-        if (disagree.checked && !(r.hasAi && r.agree < r.compared)) return false;
+        if (month.value && !r.d.datum.startsWith(month.value)) return false;
+        if (utskott.value && r.d.utskott !== utskott.value) return false;
+        if (area.value && r.d.area !== area.value) return false;
+        if (disagree.checked && !(r.hasAi && r.miss.length)) return false;
         // explicit-tier only: the plan stated the commitment and the party still
         // voted against it — the subset that can carry that claim.
-        if (disagreex.checked && !(r.missx && r.missx.length)) return false;
-        // and of those, only the ones where the chamber's decision would not
-        // have survived the change
+        if (disagreex.checked && !r.missx.length) return false;
         if (flip.checked && !r.flip) return false;
-        // display fields (already on the row) OR the precomputed lowercased
-        // r.search blob (subject sv/en + subtopics) — so subject/subtopic terms
-        // match without duplicating rubrik/bet into every index row.
-        if (term) {
-          const hay = norm(r.rubrik + ' ' + (r.rubrik_en || '') + ' ' + r.titel + ' ' + r.bet) +
-            (r.search ? ' ' + r.search : '');
-          if (!hay.includes(term)) return false;
-        }
+        if (needle && !r.hay.includes(needle)) return false;
         return true;
       });
       labelParties(base);
-      filtered = partyValue ? base.filter((r) => partyScope(r).includes(partyValue)) : base;
-      filtered.sort((a, b) => b.datum.localeCompare(a.datum));
+      const filtered = partyValue ? base.filter((r) => partyScope(r).includes(partyValue)) : base;
+      // Rows arrive newest decision first with its votes in order, so grouping
+      // is a single pass over neighbours.
+      groups = [];
+      let last = null;
+      for (const r of filtered) {
+        if (!last || last.d !== r.d) groups.push((last = { d: r.d, votes: [] }));
+        last.votes.push(r);
+      }
+      nVotes = filtered.length;
       page = 1;
       syncUrl();
       render();
     }
 
     // Filters live in the URL, so a view can be linked, bookmarked, reloaded and
-    // walked back through. replaceState, not push: every keystroke in the search
-    // box would otherwise become its own history entry and bury the page the
-    // reader arrived from. Popping is handled below so Back still restores state
-    // when the entry came from elsewhere.
+    // walked back through. replaceState, debounced: Safari throws after ~100
+    // calls in 30s, and a typed query fires one per keystroke.
     let restoring = false;
     let urlTimer;
-    // Debounced: Safari throws after ~100 replaceState calls in 30s, and a typed
-    // query fires one per keystroke.
     function syncUrl() {
       if (restoring) return;
       clearTimeout(urlTimer);
@@ -502,6 +571,8 @@ const TR = {
     function writeUrl() {
       const p = new URLSearchParams();
       if (q.value.trim()) p.set('q', q.value.trim());
+      // the opening term is the default and stays out of the address
+      if (termSel.value && termSel.value !== START) p.set('t', termSel.value);
       if (month.value) p.set('m', month.value);
       if (utskott.value) p.set('u', utskott.value);
       if (area.value) p.set('a', area.value);
@@ -513,10 +584,16 @@ const TR = {
       history.replaceState(null, '', qs ? `?${qs}` : location.pathname);
     }
 
-    // Reads every control off the query string. Shared by first paint and Back.
+    const has = (el, v) => [...el.options].some((o) => o.value === v && !o.disabled);
+    /** The term the address asks for, or the opening one. */
+    function termFromUrl() {
+      const v = new URLSearchParams(location.search).get('t');
+      return v && has(termSel, v) ? v : START;
+    }
+    // Reads every other control off the query string. Runs after the term's
+    // options exist, so a value the term does not hold is dropped, not kept dead.
     function readUrl() {
       const params = new URLSearchParams(location.search);
-      const has = (el, v) => [...el.options].some((o) => o.value === v);
       q.value = params.get('q') || '';
       month.value = has(month, params.get('m')) ? params.get('m') : '';
       utskott.value = has(utskott, params.get('u')) ? params.get('u') : '';
@@ -527,18 +604,32 @@ const TR = {
       setParty(params.get('p') || '', false);
     }
 
+    /** Load a term (or all), rebuild the dependent pickers, then filter. */
+    function show(sel, fromUrl) {
+      termSel.value = sel;
+      list.setAttribute('aria-busy', 'true');
+      return loadSelection(sel).then((vs) => {
+        rows = vs;
+        fillOptions();
+        if (fromUrl) readUrl();
+        list.removeAttribute('aria-busy');
+        apply();
+      }).catch(() => {
+        list.removeAttribute('aria-busy');
+        list.innerHTML = `<li class="empty muted">${esc(TR.loadError)}</li>`;
+      });
+    }
+
     window.addEventListener('popstate', () => {
       restoring = true;
-      readUrl();
-      apply();
-      restoring = false;
+      show(termFromUrl(), true).then(() => { restoring = false; });
     });
 
     pager.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-go]');
       if (!b || b.disabled) return;
       const n = Number(b.dataset.go);
-      const total = Math.max(1, Math.ceil(filtered.length / PAGE));
+      const total = Math.max(1, Math.ceil(groups.length / PAGE));
       if (n >= 1 && n <= total) {
         page = n;
         render();
@@ -546,42 +637,8 @@ const TR = {
       }
     });
 
-    fetch(indexUrl)
-      .then((r) => r.json())
-      .then((data) => {
-        rows = data;
-        for (const o of [...new Set(rows.map((r) => r.utskott))].sort()) {
-          const opt = document.createElement('option');
-          opt.textContent = o;
-          utskott.appendChild(opt);
-        }
-        // topic filter: option value = stable policy_area code, label = localized
-        const areaCodes = [...new Set(rows.map((r) => r.policy_area).filter(Boolean))];
-        areaCodes
-          .map((code) => ({ code, label: POLICY[code] || code }))
-          .sort((a, b) => a.label.localeCompare(b.label, lang))
-          .forEach(({ code, label }) => {
-            const opt = document.createElement('option');
-            opt.value = code;
-            opt.textContent = label;
-            area.appendChild(opt);
-          });
-        const monthsAvail = [...new Set(rows.map((r) => r.datum.slice(0, 7)))].sort().reverse();
-        for (const m of monthsAvail) {
-          const opt = document.createElement('option');
-          opt.value = m;
-          opt.textContent = monthLabel(m);
-          month.appendChild(opt);
-        }
-        // deep links from the homepage and the party pages:
-        // /fall/?q=…&m=YYYY-MM&u=SkU&a=tax&p=KD&d=1&dx=1&f=1
-        // Runs after the selects are populated, so `readUrl` can reject a value
-        // that no longer exists in the corpus instead of leaving a dead filter.
-        readUrl();
-        apply();
-      });
-
     for (const el of [q, month, utskott, area, disagree, disagreex, flip]) el.addEventListener('input', apply);
+    termSel.addEventListener('input', () => show(termSel.value, false));
 
     clearBtn.addEventListener('click', () => {
       q.value = '';
@@ -597,7 +654,6 @@ const TR = {
     });
 
     // "/" jumps to the search field from anywhere on the page, Escape leaves it.
-    // The guard keeps the key literal while you are typing in a field.
     document.addEventListener('keydown', (e) => {
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')
         || document.activeElement?.isContentEditable;
@@ -610,6 +666,8 @@ const TR = {
         if (q.value) { q.value = ''; apply(); } else q.blur();
       }
     });
+
+    if (START) show(termFromUrl(), true);
   </script>
 
   <!--
@@ -770,67 +828,69 @@ const TR = {
     }
     .cb .table-wrap .hint { font-size: 0.8rem; }
 
-    /* ── table ──────────────────────────────────────────────────────────── */
-    /* `overflow: visible` is load-bearing. `.card.flush` sets `overflow: hidden`
-       to clip its corners, and ANY non-visible overflow makes this element the
-       nearest scroll container — at which point the sticky `thead` offsets itself
-       inside the card instead of against the viewport, opening a gap at the top
-       and hiding the first row behind it. Corners are rounded on the header cells
-       instead, and the columns collapse rather than scroll sideways. */
-    .cb .table-wrap { overflow: visible; margin: 0; }
-    .cb .browser-table thead th:first-child { border-top-left-radius: var(--radius); }
-    .cb .browser-table thead th:last-child { border-top-right-radius: var(--radius); }
-    /* nowrap + width:1% collapses date/ref/ai to content width; title takes the rest */
-    .cb .browser-table { table-layout: auto; font-size: 0.95rem; }
-    .cb .browser-table th, .cb .browser-table td { vertical-align: middle; }
-    .cb .browser-table tbody td { padding-top: 0.7rem; padding-bottom: 0.7rem; }
-    /* header rides just under the sticky site header while the 50-row page scrolls */
-    .cb .browser-table thead th {
-      position: sticky; top: 3.6rem; z-index: 3;
-      background: var(--panel-2);
-      box-shadow: inset 0 -2px 0 var(--line);
-      border-bottom: 0;
+    /* ── the list ───────────────────────────────────────────────────────── */
+    .cb .tally { margin: 0.9rem 0 0.4rem; font-size: 0.88rem; font-variant-numeric: tabular-nums; max-width: none; }
+    .cb .hint { font-size: 0.8rem; margin-top: 0.8rem; max-width: none; }
+    .cb .glist { list-style: none; margin: 0; padding: 0; max-width: none; display: grid; gap: 0.6rem; }
+    .cb .glist[aria-busy] { opacity: 0.55; }
+    .cb .grp {
+      background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+      box-shadow: var(--shadow-sm); overflow: hidden;
     }
-    .cb .browser-table tbody tr { transition: background 0.12s ease; }
-    .cb .browser-table tbody tr:hover td { background: var(--accent-wash); }
-    .cb .c-date {
-      white-space: nowrap; width: 1%; font-size: 0.85rem;
-      font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
+    /* The decision: date, title, reference. It is the heading of its votes, so
+       it carries the weight — and its own link, to the decision's page. */
+    .cb .g-head {
+      display: grid; grid-template-columns: 6.2rem minmax(0, 1fr) auto; gap: 0.2rem 0.9rem;
+      align-items: baseline; padding: 0.7rem 1.1rem 0.6rem; background: var(--panel-2);
+      border-bottom: 1px solid var(--line-soft);
     }
-    .cb .c-title { width: 100%; }
-    .cb .c-title a { font-weight: 500; text-decoration: none; }
-    .cb .c-title a:hover { text-decoration: underline; }
-    .cb .c-ref {
-      white-space: nowrap; width: 1%; font-size: 0.83rem; text-align: right;
-      font-variant-numeric: tabular-nums;
+    .cb .g-date { font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .cb .g-title {
+      font-family: var(--display); font-size: 1.08rem; font-weight: 700; line-height: 1.3;
+      color: var(--ink); text-decoration: none;
     }
-    .cb .c-ref .pt { opacity: 0.6; }
-    .cb th.c-ref { text-align: right; }
-    .cb .c-ai { white-space: nowrap; width: 1%; text-align: right; }
-    .cb th.c-ai { text-align: right; }
-    .cb td.empty { text-align: center; padding: 2.6rem 0.65rem; font-style: italic; }
-
-    .cb .ai-cell { display: inline-flex; align-items: center; gap: 0.3rem; justify-content: flex-end; min-height: 20px; }
-    /* the column header carries this meaning on desktop; only the phone cards
-       need it written out (see aiCell) */
-    .cb .ai-lbl { display: none; }
-    .cb .ai-cell.allmatch .ok { color: #2f7d43; font-weight: 700; font-size: 1rem; }
-    .cb .ai-cell .na { font-size: 0.95rem; }
-    .cb .misses { display: inline-flex; align-items: center; gap: 0.28rem; }
+    .cb .g-title:hover { color: var(--accent-ink); text-decoration: underline; }
+    .cb .g-ref { font-size: 0.8rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .cb .g-kind {
+      font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.66rem;
+      color: var(--accent-ink); background: var(--accent-wash); border-radius: 4px;
+      padding: 0.05rem 0.4rem; margin-right: 0.5rem;
+    }
+    .cb .g-kind[data-kind='budget'] { color: #5d4407; background: var(--gold-soft); }
+    .cb .g-kind[data-kind='skrivelse'] { color: var(--ink-2); background: var(--line-soft); }
+    /* shown when a filter kept only some of a decision's votes */
+    .cb .g-part { margin-left: 0.4rem; font-weight: 600; color: var(--ink-2); }
+    .cb .g-votes { list-style: none; margin: 0; padding: 0 1.1rem; max-width: none; }
+    .cb .g-votes li {
+      display: grid; grid-template-columns: 6.2rem minmax(0, 1fr) auto minmax(1.6rem, auto);
+      gap: 0.2rem 0.9rem; align-items: center; padding: 0.5rem 0;
+      border-bottom: 1px solid var(--line-soft); font-size: 0.95rem;
+    }
+    .cb .g-votes li:last-child { border-bottom: 0; }
+    .cb .v-pt { font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+    .cb .v-main a { text-decoration: none; font-weight: 500; }
+    .cb .v-main a:hover { text-decoration: underline; }
+    /* the result, Ja–Nej, with the winning side's colour as an underline rather
+       than a fill: it is a figure to read, and a row of red and green pills
+       down the page would outshout the titles */
+    .cb .v-res {
+      font-variant-numeric: tabular-nums; font-size: 0.86rem; color: var(--ink-2);
+      white-space: nowrap; border-bottom: 2px solid var(--line); padding-bottom: 1px;
+    }
+    .cb .v-res[data-out='Ja'] { border-bottom-color: var(--ja); }
+    .cb .v-res[data-out='Nej'] { border-bottom-color: var(--nej); }
+    .cb .v-ai { display: inline-flex; align-items: center; justify-content: flex-end; gap: 0.28rem; min-height: 20px; }
+    .cb .v-ai.allmatch .ok { color: #2f7d43; font-weight: 700; }
     /* thin surface ring so same-hue neighbours (S/V red, MP/C green) stay separable */
-    .cb .misses .pbadge { box-shadow: 0 0 0 1.5px var(--paper); }
-    /* explicit-tier divergence: dark ring, so the strong claims stand out from
-       the derived ones without needing a separate column */
-    .cb .misses .pbadge.strong { box-shadow: 0 0 0 1.5px var(--paper), 0 0 0 3px #3c3a34; }
-    /* a party filter is on and this disc is not it — faded, not hidden, so the
-       row still shows who else diverged on the same division */
+    .cb .misses .pbadge { box-shadow: 0 0 0 1.5px var(--panel); }
+    /* explicit-tier divergence: dark ring */
+    .cb .misses .pbadge.strong { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3px #3c3a34; }
+    /* a party filter is on and this disc is not it — faded, not hidden */
     .cb .misses .pbadge.dim { opacity: 0.3; }
-    /* would have reversed the decision. A bare glyph after the title, not a
-       chip: at ~13% of rows a filled disc on every one of them read as a second
-       badge column and competed with the party discs it is not part of. */
-    .cb .flipmark {
-      color: #a97614; font-size: 0.95em; font-weight: 700; line-height: 1;
-      cursor: help; white-space: nowrap;
+    .cb .flipmark { color: #a97614; font-size: 0.95em; font-weight: 700; line-height: 1; cursor: help; white-space: nowrap; }
+    .cb .glist .empty {
+      text-align: center; padding: 2.6rem 0.65rem; font-style: italic;
+      background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
     }
 
     .cb .pager { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; margin: 1.1rem 0 0.5rem; }
@@ -848,113 +908,33 @@ const TR = {
       .cb .rowlabel { flex: 1 1 100%; margin: 0 0 0.1rem; }
       .cb .clearbtn { margin-left: 0; }
     }
+    @media (max-width: 640px) {
+      /* date and reference share the first line, the title takes the second */
+      .cb .g-head { grid-template-columns: 1fr auto; padding: 0.65rem 0.85rem 0.55rem; }
+      .cb .g-title { grid-column: 1 / -1; grid-row: 2; }
+      .cb .g-votes { padding: 0 0.85rem; }
+      /* a vote: its title on a full line, then item · result · marks beneath */
+      .cb .g-votes li { grid-template-columns: auto 1fr auto; padding: 0.6rem 0; }
+      .cb .v-main { grid-column: 1 / -1; grid-row: 1; }
+      .cb .v-pt { grid-row: 2; }
+      .cb .v-res { grid-row: 2; justify-self: start; }
+      .cb .v-ai { grid-row: 2; }
+    }
     @media (max-width: 560px) {
       /* 16px minimum on every text control. iOS Safari zooms the whole page in
          when a smaller field takes focus, and does not zoom back out. */
       .cb .searchline input[type='search'], .cb .sel select, .cb .pbtn { font-size: 1rem; }
-      /* 2.3rem is 37px — under the 44px thumb-target guideline on every control
-         in the toolbar, which is the part of this page people actually poke at */
+      /* 2.3rem is 37px — under the 44px thumb-target guideline */
       .cb .searchline input[type='search'], .cb .sel select,
       .cb .pbtn, .cb .tog > span, .cb .clearbtn { height: 2.75rem; }
       .cb .pitem { padding: 0.55rem 0.5rem; }
-      /* party picker takes its own row so the three flags below it wrap 2 + 1
-         instead of one flag stranded beside the picker */
       .cb .pdrop { flex: 1 1 100%; }
       .cb .tog { flex: 1 1 8rem; }
       .cb .tog > span { width: 100%; justify-content: center; }
-      /* its own row: sharing one with the last flag made that flag half-width
-         and the row a different shape from the two above it */
       .cb .clearbtn { flex: 1 1 100%; text-align: right; }
       .cb .pmenu { min-width: min(17rem, calc(100vw - 3rem)); }
-
-      /* The table stops being a table. Eight party discs need ~200px on their
-         own, which pushed the grid to 508px inside a 390px viewport and set the
-         whole PAGE scrolling sideways — `.table-wrap` is deliberately
-         `overflow: visible` (see above), so the table cannot scroll within its
-         own card and escapes instead.
-         Each row becomes a stacked list item: date + reference, then the title,
-         then the discs. Nothing overflows, the reference column that used to be
-         hidden at this width comes back, and it reads like a list on a phone
-         rather than a table with a third of it off-screen. */
-      .cb .browser-table, .cb .browser-table tbody { display: block; }
-      .cb .browser-table thead { display: none; }
-
-      /* The wrapper gives up its own card chrome — otherwise every case is a
-         card inside a card, and the outer border adds an edge that belongs to
-         nothing you can tap. */
-      .cb .table-wrap.card {
-        background: none; border: 0; box-shadow: none; padding: 0; overflow: visible;
-      }
-
-      /* One card per case. A flat run of hairline-separated blocks gives the
-         thumb no target edges — at this width the list is 50 things you scroll
-         past, so each wants its own surface. */
-      .cb .browser-table tbody tr {
-        position: relative;
-        display: grid; grid-template-columns: auto 1fr;
-        padding: 0.7rem 0.85rem 0.75rem;
-        margin-bottom: 0.5rem;
-        background: var(--panel);
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
-        box-shadow: var(--shadow-sm);
-      }
-      .cb .browser-table tbody tr:last-child { margin-bottom: 0; }
-      /* touch has no hover; this is the only press feedback there is */
-      .cb .browser-table tbody tr:active { background: var(--accent-wash); }
-      .cb .browser-table tbody tr:hover td { background: none; }
-
-      /* `tbody td` to out-specify the desktop row padding above (0-2-2, so a
-         plain `td` reset loses to it and left every row 1.4rem too tall) */
-      .cb .browser-table td, .cb .browser-table tbody td {
-        display: block; width: auto; padding: 0; border: 0; white-space: normal;
-      }
-      /* Base's `.card.flush > table.compare td:first-child` gutter is (0,4,2) and
-         beat the reset above, indenting the date 1.5rem past the title under it.
-         The card now supplies its own padding, so the gutter has to go. */
-      .cb .table-wrap.card.flush > table.compare td:first-child,
-      .cb .table-wrap.card.flush > table.compare td:last-child {
-        padding-left: 0; padding-right: 0;
-      }
-      /* likewise the legend's gutter, now that the wrapper has no edges */
-      .cb .table-wrap.card.flush > .note { padding-left: 0; padding-right: 0; }
-
-      /* provenance line, above the title and quiet: which sitting, which report */
-      .cb .c-date, .cb .c-ref { font-size: 0.75rem; letter-spacing: 0; }
-      .cb .c-date { grid-area: 1 / 1; }
-      .cb .c-ref, .cb th.c-ref { display: block; grid-area: 1 / 2; text-align: right; }
-
-      .cb .c-title { grid-area: 2 / 1 / 3 / 3; margin: 0.2rem 0 0.5rem; }
-      /* the case is the headline of its card, so it carries the weight the
-         table's uniform 0.95rem could not give it */
-      .cb .c-title a { font-size: 1.02rem; font-weight: 600; line-height: 1.33; }
-      /* the whole card is the tap target, not just the words in the title —
-         a 44px-tall card with a 20px link in it is a miss waiting to happen */
-      .cb .c-title a::after {
-        content: ''; position: absolute; inset: 0; border-radius: inherit;
-      }
-
-      /* separated from the case text: this is the finding about the case, not
-         part of its description */
-      .cb .c-ai { grid-area: 3 / 1 / 4 / 3; text-align: left; }
-      .cb .c-ai:not(:empty) { border-top: 1px solid var(--line-soft); padding-top: 0.5rem; }
-      .cb .ai-cell { justify-content: flex-start; min-height: 0; }
-      .cb .ai-lbl { display: inline; font-size: 0.82rem; }
-      .cb .ai-cell .na { display: none; }
-      /* the divergence rows say it with discs; only the two wordless verdicts
-         need the sentence */
-      .cb .misses ~ .ai-lbl { display: none; }
-      /* wider gaps rather than bigger discs: the size is set inline per badge
-         (diameter and font together), so growing them here would need
-         !important and would leave the letters at the old ratio */
-      .cb .misses { gap: 0.4rem; }
-
-      .cb td.empty { grid-area: 1 / 1 / 2 / 3; text-align: center; padding: 2rem 0; }
     }
-
-    /* Two pickers to a row stops fitting once the labels are 16px: the English
-       "All committees" truncated to "All commit…" at 390px. One per row costs a
-       little height and buys full labels and a full-width tap target. */
+    /* Two pickers to a row stops fitting once the labels are 16px. */
     @media (max-width: 460px) {
       .cb .sel { flex: 1 1 100%; }
     }

@@ -1,0 +1,14 @@
+---
+import TermPage from '../../../pageviews/TermPage.astro';
+import { listTerms } from '../../../lib/terms';
+
+// Every registered term has an overview, analysed votes or not: who sat and who
+// governed is known from election night.
+export function getStaticPaths() {
+  return listTerms().map((term) => ({ params: { term: term.id } }));
+}
+
+const { term } = Astro.params;
+---
+
+<TermPage lang="en" term={term!} />

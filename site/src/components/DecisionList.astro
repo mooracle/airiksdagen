@@ -1,0 +1,116 @@
+---
+/**
+ * A list of decisions — the unit a reader thinks in.
+ *
+ * One row per betänkande: what it was, the Riksdag's own first sentence about
+ * what was decided, how many votes it took and how close the closest one ran.
+ * The party discs at the end are the site's own layer: parties whose election
+ * manifesto or party programme pointed the other way in at least one of the
+ * decision's votes (dark ring = the plan stated the commitment outright).
+ */
+import PartyBadge from './PartyBadge.astro';
+import { getMeta } from '../lib/data';
+import { decisionMisses, lead, margin, type Decision } from '../lib/votes';
+import { termLabel } from '../lib/terms';
+import { topicSlug } from '../lib/topics';
+import { count, dateShort } from '../lib/format';
+import { useTranslations, localePath, type Lang } from '../i18n/ui';
+
+interface Props {
+  lang: Lang;
+  decisions: Decision[];
+  /** print the term on each row — only where one list can span several */
+  showTerm?: boolean;
+  /** link each row's topic — off on a topic's own page */
+  showArea?: boolean;
+  /** the Riksdag's opening sentence under the title */
+  brief?: boolean;
+}
+const { lang, decisions, showTerm = false, showArea = true, brief = true } = Astro.props;
+const t = useTranslations(lang);
+const sv = lang === 'sv';
+const meta = getMeta();
+const areaLabel = (code: string | null) => (code ? meta.policy_areas?.[code]?.[lang] ?? null : null);
+---
+<ol class="declist">
+  {decisions.map((d) => {
+    const misses = decisionMisses(d);
+    const closest = d.votes.reduce((a, b) => (margin(b) < margin(a) ? b : a));
+    const lost = d.votes.filter((v) => v.outcome === 'Nej').length;
+    const text = brief ? lead(d.notis[lang] || d.notis.sv) : '';
+    const area = areaLabel(d.area);
+    const slug = d.area ? topicSlug(d.area) : null;
+    return (
+      <li>
+        <p class="d-meta">
+          <time datetime={d.datum}>{dateShort(lang, d.datum)}</time>
+          <span class="d-bet">{d.bet}</span>
+          {d.kind !== 'motion' && d.kind !== 'other' && <span class="d-kind" data-kind={d.kind}>{t(`kind.${d.kind}`)}</span>}
+          {showArea && area && slug && (
+            <a class="d-area" href={localePath(lang, `/amne/${slug}/${d.term}/`)}>{area}</a>
+          )}
+          {showTerm && <span class="d-term">{termLabel(d.term)}</span>}
+        </p>
+        <a class="d-title" href={localePath(lang, `/beslut/${d.dok_id}/`)}>{d.title[lang] || d.title.sv}</a>
+        {text && <p class="d-lead">{text}</p>}
+        <p class="d-foot">
+          <span>{count(lang, d.votes.length, 'vote')}</span>
+          {margin(closest) <= 20 && (
+            <span class="d-close" title={sv ? 'Den jämnaste voteringen i beslutet: Ja–Nej' : 'The closest vote in the decision: Yes–No'}>
+              {sv ? 'jämnast' : 'closest'} {closest.ja}–{closest.nej}
+            </span>
+          )}
+          {lost > 0 && <span class="d-lost">{sv ? 'utskottets förslag föll' : 'the committee proposal fell'}</span>}
+          {misses.length > 0 && (
+            <span class="d-miss" title={t('browser.missTip')}>
+              <span class="d-misslbl">{sv ? 'plan ≠ röst' : 'plan ≠ vote'}</span>
+              {misses.map((m) => (
+                <span class={m.explicit ? 'mk strong' : 'mk'}>
+                  <PartyBadge code={m.code} parties={meta.parties} size={18} />
+                </span>
+              ))}
+            </span>
+          )}
+        </p>
+      </li>
+    );
+  })}
+</ol>
+
+<style>
+  .declist { list-style: none; margin: 0; padding: 0; max-width: none; }
+  .declist li { padding: 0.95rem 0; border-bottom: 1px solid var(--line); max-width: 58rem; }
+  .declist li:first-child { padding-top: 0.3rem; }
+  .declist li:last-child { border-bottom: 0; }
+  .d-meta {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.7rem;
+    margin: 0 0 0.2rem; font-size: 0.8rem; color: var(--muted); max-width: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .d-kind {
+    font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.68rem;
+    color: var(--accent-ink); background: var(--accent-wash); border-radius: 4px; padding: 0.05rem 0.4rem;
+  }
+  .d-kind[data-kind='budget'] { color: #5d4407; background: var(--gold-soft); }
+  /* an account, not a proposal: it should not read as a bill at a glance */
+  .d-kind[data-kind='skrivelse'] { color: var(--ink-2); background: var(--line-soft); }
+  .d-area { color: var(--muted); }
+  .d-term { font-weight: 600; }
+  .d-title {
+    display: block; font-family: var(--display); font-size: 1.16rem; font-weight: 700;
+    line-height: 1.28; color: var(--ink); text-decoration: none; max-width: 46rem;
+  }
+  .d-title:hover { color: var(--accent-ink); text-decoration: underline; }
+  .d-lead { margin: 0.3rem 0 0; font-size: 0.95rem; color: var(--ink-2); max-width: 46rem; }
+  .d-foot {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.9rem;
+    margin: 0.45rem 0 0; font-size: 0.82rem; color: var(--muted); max-width: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .d-close { color: var(--ink-2); font-weight: 600; }
+  .d-lost { color: var(--nej); font-weight: 600; }
+  .d-miss { display: inline-flex; align-items: center; gap: 0.26rem; }
+  .d-misslbl { margin-right: 0.15rem; }
+  .mk { display: inline-flex; }
+  .mk.strong :global(.pbadge) { box-shadow: 0 0 0 1.5px var(--paper), 0 0 0 3px #3c3a34; }
+</style>

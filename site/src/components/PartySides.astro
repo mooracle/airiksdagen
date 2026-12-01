@@ -1,0 +1,58 @@
+---
+/**
+ * Who stood where in one vote: the parties grouped by the line they took.
+ *
+ * Grouped by side rather than listed party by party, because the question a
+ * reader brings to a vote is "who voted with whom" — and eight chips in chamber
+ * order answer it only after being read one at a time.
+ *
+ * A dark ring marks a party whose own plan pointed the other way AND stated the
+ * commitment outright; a plain mark, one whose plan pointed the other way at
+ * all. Same vocabulary as the vote browser and the month lists.
+ */
+import PartyBadge from './PartyBadge.astro';
+import { getMeta } from '../lib/data';
+import { useTranslations, type Lang } from '../i18n/ui';
+
+interface Props {
+  lang: Lang;
+  /** party → 'Ja' | 'Nej' | 'Avstår' | 'Frånvarande' */
+  pos: Record<string, string>;
+  miss?: string[];
+  missx?: string[];
+  size?: number;
+}
+const { lang, pos, miss = [], missx = [], size = 20 } = Astro.props;
+const t = useTranslations(lang);
+const meta = getMeta();
+const sides = (['Ja', 'Nej', 'Avstår', 'Frånvarande'] as const)
+  .map((v) => ({ v, parties: meta.hemicycle_order.filter((p) => pos[p] === v) }))
+  .filter((s) => s.parties.length > 0);
+const strong = new Set(missx);
+const weak = new Set(miss);
+---
+<span class="sides">
+  {sides.map((s) => (
+    <span class="side">
+      <span class="votechip" data-v={s.v}>{t(`vote.${s.v}`)}</span>
+      {s.parties.map((p) => (
+        <span
+          class={strong.has(p) ? 'mk strong' : weak.has(p) ? 'mk weak' : 'mk'}
+          title={strong.has(p) ? `${meta.parties[p]?.name} — ${t('browser.missTipX')}` : weak.has(p) ? `${meta.parties[p]?.name} — ${t('case.mismatch')}` : undefined}
+        >
+          <PartyBadge code={p} parties={meta.parties} size={size} />
+        </span>
+      ))}
+    </span>
+  ))}
+</span>
+
+<style>
+  .sides { display: inline-flex; flex-wrap: wrap; gap: 0.35rem 1rem; align-items: center; }
+  .side { display: inline-flex; align-items: center; gap: 0.26rem; white-space: nowrap; }
+  .side .votechip { font-size: 0.74rem; padding: 0.05rem 0.5rem; margin-right: 0.1rem; }
+  .mk { display: inline-flex; }
+  /* plan ≠ vote: a ring in the divergence colour; explicit commitment: dark */
+  .mk.weak :global(.pbadge) { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3px #b9b3a4; }
+  .mk.strong :global(.pbadge) { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3px #3c3a34; }
+</style>

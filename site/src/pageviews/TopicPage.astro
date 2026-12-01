@@ -1,0 +1,163 @@
+---
+/**
+ * One topic in one term: /amne/<slug>/<term>/.
+ *
+ * The page for a reader who cares about schools, or defence, and wants to know
+ * what the Riksdag actually did there without opening a single committee
+ * report. Government bills come first — they are the decisions that changed
+ * something — then the motion reports, which are mostly the chamber declining
+ * what the opposition asked for.
+ */
+import Base from '../layouts/Base.astro';
+import DecisionList from '../components/DecisionList.astro';
+import PartyBadge from '../components/PartyBadge.astro';
+import TermSwitch from '../components/TermSwitch.astro';
+import { getMeta, getAggregate, type AreaStats } from '../lib/data';
+import { listTerms, termLabel } from '../lib/terms';
+import { decisionsOfTerm, margin } from '../lib/votes';
+import { topicSlug } from '../lib/topics';
+import { count, dateShort, nfmt } from '../lib/format';
+import { useTranslations, localePath, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; area: string; term: string }
+const { lang, area, term } = Astro.props;
+const t = useTranslations(lang);
+const sv = lang === 'sv';
+const meta = getMeta();
+const name = meta.policy_areas?.[area]?.[lang] ?? area;
+const label = termLabel(term);
+const slug = topicSlug(area)!;
+
+const decisions = decisionsOfTerm(term).filter((d) => d.area === area);
+const votes = decisions.flatMap((d) => d.votes);
+const bills = decisions.filter((d) => d.kind === 'proposition' || d.kind === 'budget');
+const rest = decisions.filter((d) => d.kind !== 'proposition' && d.kind !== 'budget');
+const closest = [...votes].sort((a, b) => margin(a) - margin(b) || (a.datum < b.datum ? 1 : -1)).slice(0, 5);
+
+// terms in which this topic has any decision — the switcher's live entries
+const termsWithTopic = new Set(
+  listTerms().filter((x) => decisionsOfTerm(x.id).some((d) => d.area === area)).map((x) => x.id),
+);
+
+// How each party's votes in this topic sat against its own plan, beside its
+// average across the term. Same cells as the analysis matrix, one row of it.
+const stats = getAggregate<AreaStats>('by_area', term);
+const cells = meta.hemicycle_order
+  .map((p) => ({ p, cell: stats?.per_area[area]?.per_party[p] ?? null, avg: stats?.per_party[p]?.follow_rate ?? null }))
+  .filter((x) => x.cell && x.cell.follow_rate != null);
+
+const lede = sv
+  ? `${name} i riksdagen ${label}: ${count(lang, decisions.length, 'decision')} som gick till votering, med ${count(lang, votes.length, 'vote')}.`
+  : `${name} in the Riksdag ${label}: ${count(lang, decisions.length, 'decision')} that went to a vote, with ${count(lang, votes.length, 'vote')}.`;
+---
+
+<Base lang={lang} title={`${name} ${label}`} description={lede} path={`/amne/${slug}/${term}/`}>
+  <p class="eyebrow"><a href={localePath(lang, '/amne/')}>{t('topic.title')}</a> · {sv ? `Riksdagen ${label}` : `The Riksdag ${label}`}</p>
+  <h1>{name}</h1>
+  <TermSwitch lang={lang} current={term} hrefFor={(id) => (termsWithTopic.has(id) ? `/amne/${slug}/${id}/` : null)} />
+  <p class="lede">{lede}</p>
+
+  <div class="statgrid">
+    <div class="stat"><span class="num">{nfmt(lang, decisions.length)}</span><span class="lbl">{sv ? 'beslut med votering' : 'decisions put to a vote'}</span></div>
+    <div class="stat"><span class="num">{nfmt(lang, bills.length)}</span><span class="lbl">{sv ? 'varav regeringsförslag och budget' : 'of them government bills and budget'}</span></div>
+    <div class="stat"><span class="num">{nfmt(lang, votes.length)}</span><span class="lbl">{sv ? 'voteringar' : 'votes'}</span></div>
+  </div>
+
+  {cells.length > 0 && (
+    <>
+      <h2 class="rule">{sv ? 'Partierna i ämnet' : 'The parties on this topic'}</h2>
+      <p class="muted pnote">
+        {sv
+          ? 'Andel av partiets röster i ämnet som följde dess eget valmanifest och partiprogram. Strecket visar partiets snitt över alla ämnen under mandatperioden.'
+          : 'Share of each party’s votes on this topic that followed its own manifesto and programme. The tick marks the party’s average across all topics in the term.'}
+      </p>
+      <div class="card prows">
+        {cells.map(({ p, cell, avg }) => (
+          <a class="prow" href={localePath(lang, `/parti/${p.toLowerCase()}/${term}/`)}
+             title={`${meta.parties[p]?.name}: ${cell!.follows} ${sv ? 'av' : 'of'} ${cell!.n}`}>
+            <span class="pr-name"><PartyBadge code={p} parties={meta.parties} size={20} /><span>{meta.parties[p]?.name}</span></span>
+            <span class="bar">
+              <span class="fill" style={`width:${(cell!.follow_rate! * 100).toFixed(1)}%;background:${meta.parties[p]?.color}`} />
+              {avg != null && <span class="avg" style={`left:${(avg * 100).toFixed(1)}%`} />}
+            </span>
+            <span class="pr-pct">{(cell!.follow_rate! * 100).toFixed(0)}%</span>
+            <span class="pr-n muted">{nfmt(lang, cell!.follows)} {sv ? 'av' : 'of'} {nfmt(lang, cell!.n)}</span>
+          </a>
+        ))}
+      </div>
+      <p class="more"><a href={`${localePath(lang, `/analys/${term}/`)}#amnesomraden`}>{sv ? 'Alla ämnen sida vid sida' : 'All topics side by side'} →</a></p>
+    </>
+  )}
+
+  {closest.length > 0 && margin(closest[0]) <= 30 && (
+    <>
+      <h2 class="rule">{sv ? 'De jämnaste voteringarna' : 'The closest votes'}</h2>
+      <ol class="card closest">
+        {closest.map((v) => (
+          <li>
+            <span class="c-res"><b>{v.ja}</b>–<b>{v.nej}</b></span>
+            <a href={localePath(lang, `/fall/${v.id}/`)}>{v.title[lang] || v.title.sv}</a>
+            <span class="muted c-date">{dateShort(lang, v.datum)} · {v.bet}</span>
+          </li>
+        ))}
+      </ol>
+    </>
+  )}
+
+  {bills.length > 0 && (
+    <>
+      <h2 class="rule">{sv ? 'Regeringens förslag och budget' : 'Government bills and budget'} <span class="muted">({bills.length})</span></h2>
+      <p class="muted pnote">{sv ? 'Besluten som ändrade något: lagförslag och anslag som regeringen lade fram.' : 'The decisions that changed something: bills and appropriations put forward by the government.'}</p>
+      <DecisionList lang={lang} decisions={bills} showArea={false} />
+    </>
+  )}
+
+  {rest.length > 0 && (
+    <>
+      <h2 class="rule">{sv ? 'Motioner och övriga beslut' : 'Motions and other decisions'} <span class="muted">({rest.length})</span></h2>
+      <p class="muted pnote">{sv ? 'Förslag från riksdagens ledamöter, oftast oppositionen. Utskottet föreslår nästan alltid avslag — voteringen visar vilka partier som ville något annat.' : 'Proposals from members of the Riksdag, mostly the opposition. The committee nearly always proposes rejection — the vote shows which parties wanted something else.'}</p>
+      <DecisionList lang={lang} decisions={rest} showArea={false} />
+    </>
+  )}
+
+  <p class="more"><a href={`${localePath(lang, '/fall/')}?t=${term}&a=${area}`}>{sv ? 'Sök bland ämnets voteringar' : 'Search this topic’s votes'} →</a></p>
+
+  <style>
+    .eyebrow a { color: inherit; text-decoration: none; }
+    .eyebrow a:hover { text-decoration: underline; }
+    .pnote { font-size: 0.92rem; margin-top: -0.3rem; }
+    .prows { padding-top: 0.5rem; padding-bottom: 0.5rem; max-width: 58rem; }
+    .prow {
+      display: grid; grid-template-columns: 13rem minmax(0, 1fr) 3.2rem 6.5rem;
+      align-items: center; gap: 0.9rem; padding: 0.45rem 0.35rem;
+      text-decoration: none; color: inherit; border-radius: 6px;
+    }
+    .prow:hover { background: var(--panel-2); }
+    .pr-name { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; }
+    .pr-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bar { position: relative; display: block; height: 10px; border-radius: 999px; background: #ebe8df; }
+    .bar .fill { display: block; height: 100%; border-radius: 999px; }
+    /* the party's own average across the term: a tick, so the bar reads as
+       "above or below its usual" without a second number */
+    .bar .avg { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); border-radius: 1px; }
+    .pr-pct { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .pr-n { text-align: right; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+    .closest { list-style: none; margin: 0; padding: 0.3rem 1.1rem; max-width: 58rem; }
+    .closest li {
+      display: grid; grid-template-columns: 5.4rem minmax(0, 1fr) auto; gap: 0.3rem 0.9rem;
+      align-items: baseline; padding: 0.55rem 0; border-bottom: 1px solid var(--line-soft);
+    }
+    .closest li:last-child { border-bottom: 0; }
+    .c-res { font-variant-numeric: tabular-nums; font-family: var(--display); font-size: 1.1rem; white-space: nowrap; }
+    .closest a { font-weight: 600; text-decoration: none; }
+    .closest a:hover { text-decoration: underline; }
+    .c-date { font-size: 0.8rem; white-space: nowrap; }
+    .more { margin-top: 1rem; font-weight: 600; }
+    @media (max-width: 760px) {
+      .prow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name pct' 'bar n'; row-gap: 0.3rem; }
+      .pr-name { grid-area: name; } .pr-pct { grid-area: pct; } .bar { grid-area: bar; } .pr-n { grid-area: n; }
+      .closest li { grid-template-columns: 4.6rem minmax(0, 1fr); }
+      .c-date { grid-column: 2; }
+    }
+  </style>
+</Base>

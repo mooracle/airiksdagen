@@ -1,0 +1,152 @@
+"""The term registry — and the older constants that must keep agreeing with it.
+
+`aidag.terms` is the single source of truth for what a parliamentary term is
+and who governed when. The pipeline still reads some of those facts from where
+they were first written (`build_kb.GOVERNMENTS` feeds the prompts,
+`PARTIES[..]["bloc"]` feeds the coalition metric, `analytics.GOV` the defeats
+table). Until those call sites read the registry, the tests in
+`TestLegacyConstantsAgree` are what stops the two from telling different
+stories: a government added in one place and not the other fails here instead of
+shipping a site whose roles contradict its own analysis.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from aidag import terms
+from aidag.config import PARTIES, PARTY_CODES, RIKSMOTEN, SITE_DATA_DIR, TIDO_DATE, TIDO_SIGNATORIES, TIDO_SUPPORT
+
+
+class TestRegistryShape:
+    def test_every_term_seats_the_whole_chamber(self):
+        for t in terms.TERMS:
+            assert sum(t.seats.values()) == terms.CHAMBER_SEATS, t.id
+            assert set(t.seats) == set(PARTY_CODES), t.id
+
+    def test_terms_are_four_consecutive_riksmoten_and_do_not_overlap(self):
+        seen: set[str] = set()
+        for t in terms.TERMS:
+            assert len(t.riksmoten) == 4, t.id
+            start = int(t.id[:4])
+            assert list(t.riksmoten) == [f"{start + i}/{str(start + i + 1)[2:]}" for i in range(4)], t.id
+            assert not seen & set(t.riksmoten), f"{t.id} shares a riksmöte with an earlier term"
+            seen |= set(t.riksmoten)
+
+    def test_terms_and_governments_are_date_ordered(self):
+        assert [t.election for t in terms.TERMS] == sorted(t.election for t in terms.TERMS)
+        starts = [g.start for g in terms.GOVERNMENTS]
+        assert starts == sorted(starts)
+
+    def test_one_run_publishes_at_most_one_term(self):
+        runs = [t.run_id for t in terms.TERMS if t.run_id]
+        assert len(runs) == len(set(runs))
+
+    def test_default_term_is_registered_and_has_a_run(self):
+        # The term-less URLs resolve here; a default with nothing published
+        # would turn every one of them into an empty page.
+        assert terms.term(terms.DEFAULT_TERM).run_id is not None
+
+    def test_pm_votes_add_up_to_the_chamber(self):
+        for g in terms.GOVERNMENTS:
+            if g.pm_vote:
+                v = g.pm_vote
+                assert v["ja"] + v["nej"] + v["avstar"] + v["franvarande"] == terms.CHAMBER_SEATS, g.name
+                # negative parliamentarism: elected unless a majority votes no
+                assert v["nej"] < 175, g.name
+
+
+class TestLookups:
+    def test_a_riksmote_finds_its_term(self):
+        assert terms.term_of_rm("2025/26").id == "2022-2026"
+        assert terms.term_of_rm("2026/27").id == "2026-2030"
+
+    def test_an_unregistered_riksmote_raises(self):
+        # Silently landing in no term means silently leaving every aggregate.
+        with pytest.raises(KeyError):
+            terms.term_of_rm("2017/18")
+
+    def test_a_run_finds_its_term_and_strays_read_the_default(self):
+        assert terms.term_of_run("full-v4").id == "2022-2026"
+        for stray in ("mock-v1", "full-v3", None):
+            assert terms.term_of_run(stray).id == terms.DEFAULT_TERM
+
+    def test_the_current_term_is_the_open_one(self):
+        assert terms.current_term().status == "open"
+
+    def test_roles_follow_the_date_not_the_term(self):
+        # the whole point of a date-keyed table: C is opposition in June 2026
+        # and governing in December, inside what one static map called a term
+        assert terms.role_at("C", "2026-06-17") == "opposition"
+        assert terms.role_at("C", "2026-12-04") == "government"
+        assert terms.role_at("SD", "2026-06-17") == "support"
+        assert terms.role_at("SD", "2026-12-04") == "opposition"
+        # the 2022 term opened under the outgoing government
+        assert terms.role_at("S", "2022-10-17") == "government"
+        assert terms.role_at("S", "2022-10-18") == "opposition"
+
+    def test_a_term_opens_under_a_caretaker(self):
+        assert terms.is_caretaker("2022-10-01")
+        assert not terms.is_caretaker("2022-10-18")
+        assert terms.is_caretaker("2026-09-17")
+        assert terms.is_caretaker("2026-12-03")
+        assert not terms.is_caretaker("2026-12-04")
+
+
+class TestLegacyConstantsAgree:
+    def test_config_riksmoten_is_the_default_term(self):
+        assert tuple(RIKSMOTEN) == terms.term(terms.DEFAULT_TERM).riksmoten
+
+    def test_static_bloc_matches_the_role_through_the_published_votes(self):
+        # `bloc` is one value per party, so it can only be right for a window in
+        # which no role changed. That window is the published votes of the
+        # default term: 2022-10-26 to 2026-08-13, all under Kristersson I.
+        for datum in ("2022-10-26", "2024-06-01", "2026-08-13"):
+            for code in PARTY_CODES:
+                assert PARTIES[code]["bloc"] == terms.role_at(code, datum), (code, datum)
+
+    def test_analytics_gov_is_the_coalition_of_that_window(self):
+        from aidag import analytics
+
+        assert tuple(analytics.GOV) == terms.government_at("2024-06-01").coalition
+
+    def test_tido_constants_are_kristersson_one(self):
+        g = terms.government_at("2024-06-01")
+        assert g.agreement == "Tidöavtalet"
+        assert set(g.coalition) == TIDO_SIGNATORIES
+        assert set(g.support) == TIDO_SUPPORT
+        # signed before the government it founded took office
+        assert TIDO_DATE < g.start
+
+    def test_prompt_facing_government_table_agrees(self):
+        from aidag.build_kb import GOVERNMENTS as LEGACY
+
+        by_start = {g.start: g for g in terms.GOVERNMENTS}
+        for row in LEGACY:
+            g = by_start[row["from"]]
+            assert row["statsminister"] == g.pm
+            assert row["parti"] == g.pm_party
+            assert tuple(row["koalition"]) == g.coalition
+            assert tuple(row["stodpartier"]) == g.support
+
+
+class TestSiteExport:
+    def test_the_export_is_reproducible(self):
+        # no wall clock: the same registry writes the same bytes on any day
+        assert terms.as_site_json() == terms.as_site_json()
+
+    def test_a_planned_start_stops_being_planned_once_it_has_passed(self):
+        before = terms.as_site_json(today="2026-12-01")["governments"][-1]
+        after = terms.as_site_json(today="2026-12-05")["governments"][-1]
+        assert before.get("start_planned") is True
+        assert "start_planned" not in after
+
+    def test_the_committed_site_copy_is_current(self):
+        path = SITE_DATA_DIR / "terms.json"
+        if not path.exists():
+            pytest.skip("site/src/data/terms.json not exported (run: uv run aidag export-site)")
+        assert json.loads(path.read_text(encoding="utf-8")) == terms.as_site_json(), (
+            "site/src/data/terms.json is stale — re-run `uv run aidag export-terms`"
+        )

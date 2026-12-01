@@ -1,0 +1,78 @@
+---
+/**
+ * The topics: /amne/.
+ *
+ * One section per term that has votes, newest first, because what the Riksdag
+ * voted on within a topic is a different list in every term — and the counts
+ * are never added across them.
+ */
+import Base from '../layouts/Base.astro';
+import { getMeta } from '../lib/data';
+import { listTermsNewestFirst, termLabel } from '../lib/terms';
+import { decisionsOfTerm } from '../lib/votes';
+import { topicSlug } from '../lib/topics';
+import { count } from '../lib/format';
+import { useTranslations, localePath, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const t = useTranslations(lang);
+const sv = lang === 'sv';
+const meta = getMeta();
+
+const sections = listTermsNewestFirst()
+  .map((term) => {
+    const decisions = decisionsOfTerm(term.id);
+    const by = new Map<string, { decisions: number; votes: number; latest: string }>();
+    for (const d of decisions) {
+      if (!d.area) continue;
+      const a = by.get(d.area) ?? { decisions: 0, votes: 0, latest: d.title[lang] || d.title.sv };
+      a.decisions += 1;
+      a.votes += d.votes.length;
+      by.set(d.area, a);
+    }
+    const label = (code: string) => meta.policy_areas?.[code]?.[lang] ?? code;
+    const areas = [...by.entries()].sort((a, b) => label(a[0]).localeCompare(label(b[0]), lang));
+    return { term, areas, label };
+  })
+  .filter((s) => s.areas.length > 0);
+const lede = sv
+  ? 'Gå in via det du bryr dig om. Varje ämne samlar riksdagens beslut på området — vad som avgjordes, hur partierna röstade och var deras egna program pekade åt ett annat håll.'
+  : 'Start from what you care about. Each topic gathers the Riksdag’s decisions in that field — what was settled, how the parties voted, and where their own programmes pointed elsewhere.';
+---
+
+<Base lang={lang} title={t('topic.title')} description={lede} path="/amne/">
+  <p class="eyebrow">{t('home.kicker')}</p>
+  <h1>{t('topic.title')}</h1>
+  <p class="lede">{lede}</p>
+
+  {sections.map(({ term, areas, label }) => (
+    <section>
+      <h2 class="rule">
+        <a href={localePath(lang, `/mandatperiod/${term.id}/`)}>{sv ? `Riksdagen ${termLabel(term.id)}` : `The Riksdag ${termLabel(term.id)}`}</a>
+      </h2>
+      <div class="tgrid">
+        {areas.map(([code, n]) => (
+          <a class="card topic" href={localePath(lang, `/amne/${topicSlug(code)}/${term.id}/`)}>
+            <strong>{label(code)}</strong>
+            <span class="t-n">{count(lang, n.decisions, 'decision')} · {count(lang, n.votes, 'vote')}</span>
+            <span class="t-latest muted">{sv ? 'Senast' : 'Latest'}: {n.latest}</span>
+          </a>
+        ))}
+      </div>
+    </section>
+  ))}
+
+  <style>
+    h2 a { color: inherit; text-decoration: none; }
+    h2 a:hover { color: var(--accent-ink); }
+    .tgrid { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    .topic { margin: 0; text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 0.25rem; padding: 1.05rem 1.2rem; }
+    .topic strong { font-family: var(--display); font-size: 1.22rem; line-height: 1.25; }
+    .t-n { font-size: 0.85rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+    .t-latest {
+      font-size: 0.84rem; margin-top: 0.3rem; display: -webkit-box; -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+    }
+  </style>
+</Base>

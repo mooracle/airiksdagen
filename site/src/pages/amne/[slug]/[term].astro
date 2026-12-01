@@ -1,0 +1,25 @@
+---
+import TopicPage from '../../../pageviews/TopicPage.astro';
+import { listTerms } from '../../../lib/terms';
+import { decisionsOfTerm } from '../../../lib/votes';
+import { TOPIC_SLUGS } from '../../../lib/topics';
+
+// One page per (topic, term) that holds at least one decision. The slug in the
+// URL is this language's; the page itself is keyed by the stable area code.
+export function getStaticPaths() {
+  return listTerms().flatMap((term) => {
+    const areas = new Set(decisionsOfTerm(term.id).map((d) => d.area).filter(Boolean));
+    return [...areas]
+      .filter((area) => TOPIC_SLUGS[area as string])
+      .map((area) => ({
+        params: { slug: TOPIC_SLUGS[area as string].sv, term: term.id },
+        props: { area: area as string },
+      }));
+  });
+}
+
+const { area } = Astro.props;
+const { term } = Astro.params;
+---
+
+<TopicPage lang="sv" area={area} term={term!} />

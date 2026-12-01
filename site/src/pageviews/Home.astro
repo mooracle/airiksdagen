@@ -1,65 +1,100 @@
 ---
+/**
+ * The front page: the Riksdag as it stands, and the ways in.
+ *
+ * It used to open on one number — the share of explicit commitments voted
+ * against — which is the site's finding but not where a reader starts. Someone
+ * arriving here wants to know who sits in the Riksdag, who governs, what was
+ * decided lately and where to look for the thing they care about; the finding
+ * is the fourth thing they need, and it reads better once they know what a
+ * "decision" and a "plan" are.
+ *
+ * Two terms can be on this page at once and they are never mixed. Everything
+ * about NOW (seats, government) is the sitting Riksdag's, from the registry.
+ * Everything counted from votes is the newest term that HAS analysed votes, and
+ * says so in its heading — for the first months after an election those are two
+ * different terms.
+ */
 import Base from '../layouts/Base.astro';
+import DecisionList from '../components/DecisionList.astro';
 import PartyBadge from '../components/PartyBadge.astro';
+import SeatArc from '../components/SeatArc.astro';
+import { getMeta, getAggregate, listCorpusDocs, getCorpusAnchors, getCitingVotes } from '../lib/data';
 import {
-  getMeta,
-  getIndex,
-  getAggregate,
-  listCorpusDocs,
-  getCorpusAnchors,
-  getCitingVotes,
-} from '../lib/data';
+  chamberSeats, currentTerm, formedGovernment, listTermsNewestFirst, majority, roleInTerm,
+  seatsOf, termLabel,
+} from '../lib/terms';
+import { decisionsOfTerm, termsWithVotes, votesOfTerm } from '../lib/votes';
+import { topicSlug } from '../lib/topics';
 import { agreementColor } from '../lib/scale';
+import { count, dateLong, joinList, nfmt } from '../lib/format';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const t = useTranslations(lang);
+const sv = lang === 'sv';
 const meta = getMeta();
-const index = getIndex();
-const summary = getAggregate<{
-  overall_agreement: number;
-  n_decisions: number;
-  per_party: Record<string, { n: number; agreement: number; kappa: number | null }>;
-}>('summary');
-/**
- * Plan-vs-behaviour gap (p6 runs only; null on the older vote-matching runs).
- * `headline` is deliberately the EXPLICIT evidence tier alone — the subset where
- * the party's plan spoke to what the vote turned on. The wider tiers are shown
- * beside it as context and never folded into the headline number.
- */
-interface GapData {
-  n_decisions: number;
-  tiers: Record<string, number>;
-  headline: { n: number; gap: number; gap_rate: number | null };
-  per_party: Record<string, {
-    n_decisions: number;
-    tiers: Record<string, number>;
-    explicit: { n: number; gap: number; gap_rate: number | null };
-  }>;
-  stance_skew: { unanimous_stodjer: number; n_cases_all_parties: number };
-}
-const gap = getAggregate<GapData>('gap');
 const browserBase = localePath(lang, '/fall/');
-const partyOrder = meta.hemicycle_order;
+const ROLE = { government: 'role.government', support: 'role.support', opposition: 'role.opposition' } as const;
+
+// ── now: the sitting Riksdag ────────────────────────────────────────────────
+const now = currentTerm();
+const nowLabel = termLabel(now.id);
+const gov = formedGovernment(now);
+const govSeats = gov ? seatsOf(now, gov.coalition) : 0;
+const supSeats = gov ? seatsOf(now, gov.support) : 0;
+const opposition = gov
+  ? meta.hemicycle_order.filter((p) => now.seats[p] && !gov.coalition.includes(p) && !gov.support.includes(p))
+      .sort((a, b) => now.seats[b] - now.seats[a])
+  : [];
+const short = majority() - govSeats - supSeats;
+
+// ── the newest term with analysed votes ─────────────────────────────────────
+const analysed = termsWithVotes();
+const dataTerm = listTermsNewestFirst().find((x) => analysed.has(x.id)) ?? null;
+const dataLabel = dataTerm ? termLabel(dataTerm.id) : '';
+const decisions = dataTerm ? decisionsOfTerm(dataTerm.id) : [];
+const votes = dataTerm ? votesOfTerm(dataTerm.id) : [];
+const lagging = dataTerm !== null && dataTerm.id !== now.id;
+
+interface GapData {
+  headline: { n: number; gap: number; gap_rate: number | null };
+  per_party: Record<string, { explicit: { n: number; gap: number; gap_rate: number | null } }>;
+}
+const gap = dataTerm ? getAggregate<GapData>('gap', dataTerm.id) : null;
+const gapRows = gap
+  ? meta.hemicycle_order
+      .filter((code) => gap.per_party[code]?.explicit.gap_rate != null)
+      .sort((a, b) => gap.per_party[b].explicit.gap_rate! - gap.per_party[a].explicit.gap_rate!)
+  : [];
+
+// topics of that term, most voted first
+const byArea = new Map<string, number>();
+for (const d of decisions) if (d.area) byArea.set(d.area, (byArea.get(d.area) ?? 0) + 1);
+const areas = [...byArea.entries()].sort((a, b) => b[1] - a[1]);
+
+// month navigator for that term: votes per month, coloured by how often the
+// parties' votes followed their own plans
+const monthStats = new Map<string, { n: number; follow: number; compared: number }>();
+for (const v of votes) {
+  const m = v.datum.slice(0, 7);
+  const acc = monthStats.get(m) ?? { n: 0, follow: 0, compared: 0 };
+  acc.n += 1;
+  if (v.hasAi) {
+    acc.compared += v.compared;
+    acc.follow += v.agree;
+  }
+  monthStats.set(m, acc);
+}
+const months = [...monthStats.keys()].sort();
 
 /**
- * The citation index, measured rather than asserted.
- *
- * The site's central claim is that nothing here is the model's opinion — every
- * decision quotes the party's own text, and the quote is addressable. That claim
- * was only visible to a reader who had already opened a case page and then a
- * document page. It gets said here, with the corpus's own numbers behind it.
- *
- * Read at build time off `src/data/corpus/anchors/` (23 small files). `votes` is
- * distinct divisions across the whole corpus, so it is a union rather than a sum:
- * a division citing five documents is one division, and adding the per-document
- * totals would count it five times — 32,796 instead of 2,539. `getCitingVotes()`
- * is that union, taken from the file keyed by it.
+ * The citation index, measured rather than asserted. Read off the committed
+ * anchor summaries; `votes` is a union across the corpus, not a sum — a vote
+ * citing five documents is one vote (see getCitingVotes()).
  */
-const anchorFiles = listCorpusDocs()
-  .map((slug) => getCorpusAnchors(slug))
-  .filter((a): a is NonNullable<typeof a> => a !== null);
+const anchorFiles = listCorpusDocs().map((slug) => getCorpusAnchors(slug)).filter((a): a is NonNullable<typeof a> => a !== null);
 const citingVotes = getCitingVotes();
 const links = anchorFiles.length && citingVotes
   ? {
@@ -69,57 +104,13 @@ const links = anchorFiles.length && citingVotes
       votes: citingVotes,
     }
   : null;
-const nfmt = (n: number) => n.toLocaleString(lang === 'sv' ? 'sv-SE' : 'en-GB');
-const linksLede = links
-  ? t('home.linksLede')
-      .replace('{refs}', nfmt(links.refs))
-      .replace('{lines}', nfmt(links.lines))
-      .replace('{docs}', nfmt(links.docs))
-      .replace('{votes}', nfmt(links.votes))
-  : '';
 
-// timeline: per-month case counts + agreement for the navigator
-const monthStats = new Map<string, { n: number; agree: number; compared: number }>();
-for (const row of index) {
-  const m = row.datum.slice(0, 7);
-  const acc = monthStats.get(m) ?? { n: 0, agree: 0, compared: 0 };
-  acc.n += 1;
-  if (row.hasAi) {
-    acc.agree += row.agree;
-    acc.compared += row.compared;
-  }
-  monthStats.set(m, acc);
-}
-// every month that actually held a division, oldest first
-const timelineMonths = [...monthStats.keys()].sort();
-// Same diverging scale as the co-voting matrix, so the two heatmaps on the site
-// read against one another. Months with no AI coverage yet get no fill at all
-// rather than a grey one: on the old vivid ramp a flat grey was obviously "not a
-// value", but against a scale whose midpoint is deliberately a pale neutral, a
-// grey cell would read as "middling" instead of "nothing here".
-const monthColor = (m: string) => {
-  const s = monthStats.get(m)!;
-  return s.compared ? agreementColor(s.agree / s.compared) : null;
-};
-
-/**
- * Evidence tiers, strongest first. These were three bare numbers in a row of
- * running text; as parts of one whole they belong in a proportional bar, so the
- * shape of the corpus (a minority explicit, a large majority off-axis) is
- * visible rather than something the reader has to compute.
- * Ramped from gold — strength of evidence, not category.
- */
-const TIERS = [
-  { key: 'explicit', color: '#c8961f', label: 'tier.explicit', tip: 'tier.explicitTip' },
-  { key: 'extrapolated', color: '#e2c079', label: 'tier.extrapolated', tip: 'tier.extrapolatedTip' },
-  { key: 'off_axis', color: '#e6e1d2', label: 'tier.off_axis', tip: 'tier.off_axisTip' },
-] as const;
-const tierTotal = gap ? Math.max(1, TIERS.reduce((n, tier) => n + gap.tiers[tier.key], 0)) : 1;
+const lede = sv
+  ? 'Riksdagens beslut, begripliga på en minut: vad som avgjordes, hur partierna röstade — och var deras egna valmanifest och partiprogram pekade åt ett annat håll.'
+  : 'The Swedish Riksdag’s decisions, readable in a minute: what was settled, how the parties voted — and where their own manifestos and programmes pointed elsewhere.';
 ---
 
-<Base lang={lang} description={t('home.intro')} path="/">
-  {/* Opening band: the claim on the left, the headline figure on the right, and
-      the chamber bled off the corner behind them. */}
+<Base lang={lang} description={lede} path="/">
   <section slot="hero" class="masthead">
     <img class="mh-mark" src={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/logomark.svg`}
          alt="" aria-hidden="true" width="100" height="52" />
@@ -127,312 +118,314 @@ const tierTotal = gap ? Math.max(1, TIERS.reduce((n, tier) => n + gap.tiers[tier
       <div>
         <p class="eyebrow">{t('home.kicker')}</p>
         <h1>{t('site.tagline')}</h1>
-        <p class="lede">{t('home.intro')}</p>
-        <p class="disclaimer">{t('home.disclaimer')}</p>
+        <p class="lede">{lede}</p>
+        <form class="mh-search" action={browserBase} method="get" role="search">
+          <label class="sr" for="home-q">{t('home.search')}</label>
+          <input id="home-q" type="search" name="q" placeholder={t('browser.search')} />
+          <button class="btn" type="submit">{t('home.searchBtn')}</button>
+        </form>
+        <p class="mh-doors">
+          <a href={localePath(lang, '/amne/')}>{t('nav.topics')}</a>
+          <a href={localePath(lang, '/parti/')}>{t('nav.parties')}</a>
+          <a href={browserBase}>{t('browser.title')}</a>
+          <a href={`${localePath(lang, '/om/')}#metod`}>{sv ? 'Så fungerar det' : 'How it works'}</a>
+        </p>
       </div>
-      {gap && gap.headline.gap_rate !== null ? (
-        <div class="mh-stat">
-          <div class="stat">
-            <span class="num">{(gap.headline.gap_rate * 100).toFixed(0)}%</span>
-            <span class="lbl">{t('home.gapHeadline')}</span>
-            <span class="meta">n = {gap.headline.n}</span>
-          </div>
-          <hr />
-          <p class="eyebrow" style="margin:0 0 0.5rem">{t('home.tiers')}</p>
-          <div class="tierbar">
-            {TIERS.map((tier) => (
-              <span
-                style={`width:${((gap.tiers[tier.key] / tierTotal) * 100).toFixed(2)}%;background:${tier.color}`}
-                title={`${t(tier.label)}: ${gap.tiers[tier.key]}`}
-              />
-            ))}
-          </div>
-          <ul class="tierkeys">
-            {TIERS.map((tier) => (
-              <li title={t(tier.tip)}>
-                <span class="sw" style={`background:${tier.color}`} />
-                <span><b>{gap.tiers[tier.key]}</b> {t(tier.label)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : summary && (
-        <div class="mh-stat">
-          <div class="stat">
-            <span class="num">{((1 - summary.overall_agreement) * 100).toFixed(1)}%</span>
-            <span class="lbl">{t('home.driftHeadline')}</span>
-            <span class="meta">n = {summary.n_decisions}</span>
-          </div>
-        </div>
-      )}
+      <a class="mh-arc" href={localePath(lang, `/mandatperiod/${now.id}/`)}>
+        <span class="mh-arc-h">{sv ? `Riksdagen ${nowLabel}` : `The Riksdag ${nowLabel}`}</span>
+        <SeatArc lang={lang} term={now} government={gov} />
+      </a>
     </div>
   </section>
 
-  <div class="audience">
-    <a class="card apath" href={`${browserBase}?d=1`}>
-      <span class="chip">{t('home.forJournalists')}</span>
-      <strong>{t('home.forJournalistsTitle')}</strong>
-      <p class="muted">{t('home.forJournalistsText')}</p>
-    </a>
-    <a class="card apath" href={`${localePath(lang, '/om/')}#metod`}>
-      <span class="chip">{t('home.forResearchers')}</span>
-      <strong>{t('home.forResearchersTitle')}</strong>
-      <p class="muted">{t('home.forResearchersText')}</p>
-    </a>
-    <a class="card apath" href={browserBase}>
-      <span class="chip">{t('home.forEveryone')}</span>
-      <strong>{t('home.forEveryoneTitle')}</strong>
-      <p class="muted">{t('home.forEveryoneText')}</p>
-    </a>
+  {/* ── Now ─────────────────────────────────────────────────────────────── */}
+  <p class="eyebrow first">{sv ? 'Just nu' : 'Right now'}</p>
+  <h2>{sv ? `Riksdagen ${nowLabel}` : `The Riksdag ${nowLabel}`}</h2>
+  <div class="nowgrid">
+    {gov && (
+      <div class="card now">
+        <p class="n-k">{sv ? 'Regering' : 'Government'}</p>
+        <p class="n-big">
+          {gov.coalition.map((p) => <PartyBadge code={p} parties={meta.parties} size={26} />)}
+          <span>{govSeats} <small>{sv ? `av ${chamberSeats()} mandat` : `of ${chamberSeats()} seats`}</small></span>
+        </p>
+        <p>
+          {sv
+            ? `${gov.pm} (${gov.pm_party}) valdes till statsminister ${dateLong(lang, gov.elected ?? gov.start)}. Regeringen ${gov.name} — ${joinList(lang, gov.coalition)} — ${gov.start_planned ? 'tillträder' : 'tillträdde'} ${dateLong(lang, gov.start)}.`
+            : `${gov.pm} (${gov.pm_party}) was elected prime minister on ${dateLong(lang, gov.elected ?? gov.start)}. The ${gov.name} government — ${joinList(lang, gov.coalition)} — ${gov.start_planned ? 'is due to take office' : 'took office'} on ${dateLong(lang, gov.start)}.`}
+        </p>
+        <p class="muted n-small">
+          {short > 0
+            ? sv
+              ? `En minoritetsregering: ${short} mandat från egen majoritet (${majority()})${supSeats ? `, räknat med stödpartiet` : ''}. Varje förslag behöver röster från oppositionen eller att den avstår.`
+              : `A minority government: ${short} seats short of a majority of its own (${majority()})${supSeats ? ', counting its support party' : ''}. Every proposal needs votes from the opposition, or its abstention.`
+            : sv
+              ? `Regeringen${supSeats ? ' och dess stödparti' : ''} har egen majoritet (${majority()} mandat krävs).`
+              : `The government${supSeats ? ' and its support party' : ''} hold a majority of their own (${majority()} seats needed).`}
+        </p>
+      </div>
+    )}
+    {opposition.length > 0 && (
+      <div class="card now">
+        <p class="n-k">{sv ? 'Opposition' : 'Opposition'}</p>
+        <p class="n-big">
+          {opposition.map((p) => <PartyBadge code={p} parties={meta.parties} size={26} />)}
+          <span>{seatsOf(now, opposition)} <small>{sv ? 'mandat' : 'seats'}</small></span>
+        </p>
+        <ul class="n-list">
+          {opposition.map((p) => (
+            <li><a href={localePath(lang, `/parti/${p.toLowerCase()}/`)}>{meta.parties[p]?.name}</a> <span class="muted">{now.seats[p]}</span></li>
+          ))}
+        </ul>
+      </div>
+    )}
+    {gov?.pm_vote && (
+      <div class="card now">
+        <p class="n-k">{sv ? 'Statsministeromröstningen' : 'The prime minister vote'}</p>
+        <p class="n-big"><span>{gov.pm_vote.ja}–{gov.pm_vote.nej} <small>{sv ? 'ja–nej' : 'yes–no'}</small></span></p>
+        <p>
+          {sv
+            ? `${gov.pm_vote.avstar} avstod. En statsminister släpps fram så länge färre än ${majority()} röstar nej — fler ja än nej behövs inte.`
+            : `${gov.pm_vote.avstar} abstained. A prime minister is let through as long as fewer than ${majority()} vote No — more Yes than No is not required.`}
+        </p>
+        <p class="n-small"><a href={localePath(lang, `/mandatperiod/${now.id}/`)}>{sv ? 'Mandat, regering och omröstningen' : 'Seats, government and the vote'} →</a></p>
+      </div>
+    )}
   </div>
 
-  {/* The index runs both ways, and only one direction was ever visible. A reader
-      arriving here sees AI verdicts about parties; what makes them checkable is
-      that each one is anchored in the party's own sentence, and that the sentence
-      answers back with every vote that leaned on it. Said once, near the top,
-      with both doors open. */}
-  {links && (
+  {/* ── Latest decisions ────────────────────────────────────────────────── */}
+  {dataTerm && decisions.length > 0 && (
     <>
-      <p class="eyebrow">{t('home.secLinks')}</p>
-      <h2>{t('home.linksTitle')}</h2>
-      <p class="muted linklede">{linksLede}</p>
-      <div class="twoway">
-        <a class="card apath" href={browserBase}>
-          <span class="dir" aria-hidden="true">→</span>
-          <strong>{t('home.linkFwdTitle')}</strong>
-          <p class="muted">{t('home.linkFwdText')}</p>
-          <span class="cta">{t('home.linkFwdCta')} →</span>
+      <p class="eyebrow">{sv ? 'Beslut' : 'Decisions'}</p>
+      <h2>{sv ? 'Senaste besluten' : 'The latest decisions'}</h2>
+      <p class="muted sub">
+        {lagging
+          ? sv
+            ? `Ur riksdagen ${dataLabel}, den senaste mandatperioden med analyserade voteringar. Den nya riksdagens voteringar läggs till löpande.`
+            : `From the Riksdag ${dataLabel}, the latest term with analysed votes. The new Riksdag’s votes are added as they come.`
+          : sv ? `Riksdagen ${dataLabel}.` : `The Riksdag ${dataLabel}.`}
+        {' '}{sv
+          ? 'Sammanfattningen under varje rubrik är riksdagens egen.'
+          : 'The summary under each heading is the Riksdag’s own.'}
+      </p>
+      <DecisionList lang={lang} decisions={decisions.slice(0, 6)} />
+      <p class="more">
+        <a href={`${browserBase}?t=${dataTerm.id}`}>
+          {sv ? `Alla ${nfmt(lang, decisions.length)} beslut och ${nfmt(lang, votes.length)} voteringar ${dataLabel}` : `All ${nfmt(lang, decisions.length)} decisions and ${nfmt(lang, votes.length)} votes ${dataLabel}`} →
         </a>
-        <a class="card apath" href={`${localePath(lang, '/parti/')}#dokument`}>
-          <span class="dir" aria-hidden="true">←</span>
-          <strong>{t('home.linkBackTitle')}</strong>
-          <p class="muted">{t('home.linkBackText')}</p>
-          <span class="cta">{t('home.linkBackCta')} →</span>
-        </a>
+      </p>
+
+      {/* ── Topics ──────────────────────────────────────────────────────── */}
+      <p class="eyebrow">{t('topic.title')}</p>
+      <h2>{sv ? 'Börja i det du bryr dig om' : 'Start from what you care about'}</h2>
+      <div class="areagrid">
+        {areas.map(([code, n]) => (
+          <a class="card areacard" href={localePath(lang, `/amne/${topicSlug(code)}/${dataTerm.id}/`)}>
+            <strong>{meta.policy_areas?.[code]?.[lang] ?? code}</strong>
+            <span class="muted">{count(lang, n, 'decision')}</span>
+          </a>
+        ))}
       </div>
     </>
   )}
 
-  {/* The one per-party block on the page, in the slot the monthly trend chart
-      used to hold. That chart drew nine series over 45 months in 240px and was
-      unreadable at any width; everything it actually said — how far each party's
-      documented position sits from its floor record — is one bar per party.
-
-      Two tabs because the corpus grades its own evidence and the two grades tell
-      different stories: across ALL decisions the agent reads a stance for, S sits
-      at 45%, but on the subset where its plan stated the commitment outright it
-      sits at 25%. Showing only one would either overstate the case (all tiers
-      includes decisions the plan never addressed) or hide most of the record.
-
-      Radios, not scripted tabs: the page is static and this way the control is
-      keyboard-operable and works before — and without — any JS. */}
-  {gap && (
+  {/* ── Parties ─────────────────────────────────────────────────────────── */}
+  <p class="eyebrow">{t('nav.parties')}</p>
+  <h2>{sv ? 'Åtta partier — vad de skrev och hur de röstade' : 'Eight parties — what they wrote and how they voted'}</h2>
+  {gap && dataTerm ? (
     <>
-      <p class="eyebrow">{t('home.secParties')}</p>
-      <h2>{t('home.gapByParty')}</h2>
-      <div class="gaptabs">
-        {/* Inputs sit here, not inside .tabbar, so that each panel is a *sibling*
-            of the radio that reveals it — `:checked ~ .tp-…` cannot reach into
-            another element. The labels stay grouped in .tabbar for layout. */}
-        <input type="radio" name="gaptab" id="gt-explicit" checked />
-        <input type="radio" name="gaptab" id="gt-all" />
-        <div class="tabbar" role="group" aria-label={t('home.gapByParty')}>
-          <label for="gt-explicit">{t('home.tabExplicit')}</label>
-          <label for="gt-all">{t('home.tabAll')}</label>
-        </div>
-
-        {(['explicit', 'all_tiers'] as const).map((tier) => {
-          const rows = partyOrder
-            .filter((code) => gap.per_party[code]?.[tier].gap_rate !== null)
-            .sort((a, b) => gap.per_party[b][tier].gap_rate! - gap.per_party[a][tier].gap_rate!);
+      <p class="muted sub">
+        {t('home.gapLead')}{' '}
+        {sv ? `Mandatperioden ${dataLabel}; rollen bredvid namnet är partiets i riksdagen ${nowLabel}.` : `The ${dataLabel} term; the role beside each name is the party’s in the Riksdag ${nowLabel}.`}
+      </p>
+      <figure class="fig card prows">
+        {gapRows.map((code) => {
+          const e = gap.per_party[code].explicit;
+          const role = roleInTerm(code, now);
           return (
-            <div class={`tabpanel tp-${tier}`}>
-              {/* The sentence the bars answer, above the bars. It replaces the
-                  column headers this table used to carry: three figures per row,
-                  two of them percentages measuring different things, needed a
-                  key to read — which is the opposite of what a front page can
-                  ask of anyone. */}
-              <p class="gaplead">{t(tier === 'explicit' ? 'home.gapLead' : 'home.gapLeadAll')}</p>
-              <figure class="fig card">
-                {rows.map((code) => {
-                  const e = gap.per_party[code][tier];
-                  const pctText = `${(e.gap_rate! * 100).toFixed(0)}%`;
-                  return (
-                    <a class="prow" href={localePath(lang, `/parti/${code.toLowerCase()}/`)}
-                       title={`${meta.parties[code]?.name}: ${e.gap} ${t('home.rowOf')} ${e.n}`}>
-                      {/* Spelled out, not just the two-letter disc: a reader
-                          arriving on the front page has not learned the codes
-                          yet, and this is the first table they meet. */}
-                      <span class="pr-name">
-                        <PartyBadge code={code} parties={meta.parties} label="none" size={19} />
-                        <span>{meta.parties[code]?.name}</span>
-                      </span>
-                      <span class="bar"><span style={`width:${(e.gap_rate! * 100).toFixed(1)}%;background:${meta.parties[code]?.color}`} /></span>
-                      <span class="pr-pct">{pctText}</span>
-                      {/* the count stays, in words rather than as a ratio — it is
-                          what the percentage rests on, not a second measurement */}
-                      <span class="pr-n muted">{e.gap} {t('home.rowOf')} {e.n}</span>
-                    </a>
-                  );
-                })}
-              </figure>
-            </div>
+            <a class="prow" href={localePath(lang, `/parti/${code.toLowerCase()}/`)}
+               title={`${meta.parties[code]?.name}: ${e.gap} ${t('home.rowOf')} ${e.n}`}>
+              <span class="pr-name">
+                <PartyBadge code={code} parties={meta.parties} label="none" size={20} />
+                <span class="pr-nm">{meta.parties[code]?.name}</span>
+                <span class="pr-role muted">{now.seats[code]} {sv ? 'mandat' : 'seats'}{role && ` · ${t(ROLE[role])}`}</span>
+              </span>
+              <span class="bar"><span style={`width:${(e.gap_rate! * 100).toFixed(1)}%;background:${meta.parties[code]?.color}`} /></span>
+              <span class="pr-pct">{(e.gap_rate! * 100).toFixed(0)}%</span>
+              <span class="pr-n muted">{e.gap} {t('home.rowOf')} {e.n}</span>
+            </a>
           );
         })}
+        <figcaption>
+          {sv
+            ? `Regeringspartier bryter oftare mot sin egen plan: de röstar för vad regeringen kommit överens om, och den överenskommelsen står inte i partiets eget program. Siffran är ett resultat, inte ett betyg.`
+            : `Governing parties depart from their own plan more often: they vote for what the government has agreed, and that agreement is not in the party’s own programme. The figure is a result, not a grade.`}
+          {' '}<a href={localePath(lang, `/analys/${dataTerm.id}/`)}>{sv ? `Hela analysen ${dataLabel}` : `The full analysis ${dataLabel}`} →</a>
+        </figcaption>
+      </figure>
+    </>
+  ) : (
+    <p class="muted">{t('home.noai')}</p>
+  )}
+
+  {/* ── How to read ─────────────────────────────────────────────────────── */}
+  <p class="eyebrow">{sv ? 'Läsanvisning' : 'How to read this'}</p>
+  <h2>{sv ? 'Tre saker att veta' : 'Three things to know'}</h2>
+  <div class="howgrid">
+    <div class="card how">
+      <span class="h-n">1</span>
+      <strong>{sv ? 'Ett beslut, flera voteringar' : 'One decision, several votes'}</strong>
+      <p>{sv
+        ? 'Riksdagen beslutar om ett betänkande från ett utskott. De punkter partierna inte är överens om går till votering — därför kan ett beslut innehålla en votering eller tjugo.'
+        : 'The Riksdag decides on a report from one of its committees. The points the parties disagree on are put to a vote — so one decision can hold one vote or twenty.'}</p>
+    </div>
+    <div class="card how">
+      <span class="h-n">2</span>
+      <strong>{sv ? 'Ja är utskottets förslag' : 'Yes is the committee’s proposal'}</strong>
+      <p>{sv
+        ? 'I varje votering står utskottets förslag (Ja) mot ett motförslag, oftast en reservation från oppositionen (Nej). Ja betyder alltså inte ”för saken” — läs vad just den voteringen gällde.'
+        : 'Each vote sets the committee’s proposal (Yes) against a counter-proposal, usually a reservation from the opposition (No). So Yes does not mean “in favour of the issue” — read what that particular vote was about.'}</p>
+    </div>
+    <div class="card how">
+      <span class="h-n">3</span>
+      <strong>{sv ? 'Planen är partiets egen text' : 'The plan is the party’s own text'}</strong>
+      <p>{sv
+        ? 'För varje votering läser en AI partiets valmanifest och partiprogram — inga andras — och citerar ordagrant det ståndpunkten vilar på. Den gissar aldrig hur partiet röstade. Skillnaden mot rösten är resultatet.'
+        : 'For each vote an AI reads that party’s manifesto and programme — no one else’s — and quotes, word for word, what the position rests on. It never guesses how the party voted. The difference from the vote is the result.'}</p>
+    </div>
+  </div>
+  <p class="muted sub">
+    {links && (sv
+      ? `${nfmt(lang, links.refs)} citat binder ${nfmt(lang, links.lines)} rader i ${links.docs} partidokument till ${nfmt(lang, links.votes)} voteringar — och varje citat går att följa åt båda hållen. `
+      : `${nfmt(lang, links.refs)} citations tie ${nfmt(lang, links.lines)} lines of ${links.docs} party documents to ${nfmt(lang, links.votes)} votes — and each can be followed in both directions. `)}
+    <a href={`${localePath(lang, '/om/')}#metod`}>{sv ? 'Metod, begränsningar och öppna data' : 'Method, limitations and open data'} →</a>
+  </p>
+
+  {/* ── Terms ───────────────────────────────────────────────────────────── */}
+  <p class="eyebrow">{t('nav.terms')}</p>
+  <h2>{sv ? 'Mandatperiod för mandatperiod' : 'Term by term'}</h2>
+  <p class="muted sub">{sv
+    ? 'Inget räknas ihop över ett val: partierna mäts mot det valmanifest de gick till val på, och regering och opposition är de som gällde då.'
+    : 'Nothing is added up across an election: each party is read against the manifesto it stood on, and government and opposition are the ones of that time.'}</p>
+  <div class="termgrid">
+    {listTermsNewestFirst().map((term) => {
+      const g = formedGovernment(term);
+      const n = votesOfTerm(term.id).length;
+      return (
+        <a class="card termcard" href={localePath(lang, `/mandatperiod/${term.id}/`)}>
+          <span class="tc-name">{termLabel(term.id)}</span>
+          <span class="tc-state" data-open={term.status === 'open' ? '' : undefined}>{term.status === 'open' ? t('term.open') : t('term.closed')}</span>
+          {g && <span class="tc-line">{sv ? 'Regering' : 'Government'}: {joinList(lang, g.coalition)}{g.support.length > 0 && (sv ? ` · stöd ${joinList(lang, g.support)}` : ` · support ${joinList(lang, g.support)}`)}</span>}
+          <span class="tc-line muted">{n ? count(lang, n, 'vote') : t('term.noVotes')}</span>
+        </a>
+      );
+    })}
+  </div>
+
+  {/* ── Month navigator ─────────────────────────────────────────────────── */}
+  {dataTerm && months.length > 0 && (
+    <>
+      <h3 class="tl-h">{sv ? `Månad för månad ${dataLabel}` : `Month by month ${dataLabel}`}</h3>
+      <div class="card">
+        <div class="timeline">
+          {months.map((m) => {
+            const s = monthStats.get(m)!;
+            const fill = s.compared ? agreementColor(s.follow / s.compared) : null;
+            return (
+              <a class="tcell" href={localePath(lang, `/fall/manad/${m}/`)}
+                 data-empty={fill ? undefined : 'true'} style={fill ? `background:${fill}` : undefined}
+                 title={`${m}: ${s.n} ${t('browser.cases')}`}>
+                <span class="tm">{m.slice(2).replace('-', '/')}</span>
+                <span class="tn">{s.n}</span>
+              </a>
+            );
+          })}
+        </div>
+        <p class="muted" style="font-size:0.85rem;margin-bottom:0">{t('home.timelineNote')}</p>
       </div>
     </>
   )}
 
-  <p class="eyebrow">{t('home.secBrowse')}</p>
-  <h2>{t('home.timeline')}</h2>
-  <div class="card">
-    <div class="timeline">
-      {timelineMonths.map((m) => {
-        const s = monthStats.get(m)!;
-        const fill = monthColor(m);
-        return (
-          <a
-            class="tcell"
-            href={localePath(lang, `/fall/manad/${m}/`)}
-            data-empty={fill ? undefined : 'true'}
-            style={fill ? `background:${fill}` : undefined}
-            title={`${m}: ${s.n} ${t('home.cases')}${s.compared ? ` · ${s.agree}/${s.compared} ✓` : ''}`}
-          >
-            <span class="tm">{m.slice(2).replace('-', '/')}</span>
-            <span class="tn">{s.n}</span>
-          </a>
-        );
-      })}
-    </div>
-    <p class="muted" style="font-size:0.85rem;margin-bottom:0">{t('home.timelineNote')}</p>
-  </div>
-
-  <form class="searchrow" action={browserBase} method="get">
-    <label class="srch-lbl" for="home-q">{t('home.search')}</label>
-    <div class="srch-row">
-      <input id="home-q" type="search" name="q" placeholder={t('browser.search')} />
-      <button class="btn" type="submit">{t('home.searchBtn')}</button>
-    </div>
-    <a class="srch-all" href={browserBase}>{t('browser.title')} ({meta.n_cases}) →</a>
-  </form>
-
-  {/* p6 only: the divergence that the plan actually documents, party by party.
-      Ordered left→right on the hemicycle so the government/opposition split in
-      the numbers reads spatially rather than needing to be spelled out. */}
-  
   <style>
-    /* The three audience doors sit half-overlapping the masthead, so the band
-       and the page below read as one composition rather than two stacked slabs. */
-    .audience {
-      display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      margin: -2.2rem 0 0.5rem; position: relative; z-index: 2;
-    }
-    .apath {
-      text-decoration: none; color: inherit; display: block; margin: 0;
-      box-shadow: var(--shadow);
-    }
-    .apath:hover { border-color: var(--accent); }
-    .apath strong { display: block; margin: 0.5rem 0 0.25rem; font-size: 1.05rem; }
-    .apath p { margin: 0; font-size: 0.88rem; }
-    @media (max-width: 860px) { .audience { margin-top: 1.2rem; } }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .eyebrow.first { margin-top: 2rem; }
+    .sub { font-size: 0.95rem; margin-top: -0.3rem; max-width: 70ch; }
+    .more { margin-top: 0.9rem; font-weight: 600; }
 
-    /* The two directions of the citation index. Two cards rather than a
-       paragraph, because they are two doors and the reader has to be able to
-       tell which one they are opening. */
-    .linklede { max-width: 68ch; }
-    .twoway {
-      display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      margin-bottom: 1.6rem;
+    /* hero: the search is the first thing to do here, so it sits in the band */
+    .mh-search { display: flex; gap: 0.5rem; margin: 1.4rem 0 0; max-width: 34rem; }
+    .mh-search input { flex: 1; min-width: 0; font-size: 1rem; border-color: transparent; }
+    .mh-search .btn { background: var(--gold); color: #2b2205; }
+    .mh-search .btn:hover { background: #f0bf55; color: #2b2205; }
+    .mh-doors { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; margin: 1rem 0 0; font-size: 0.92rem; max-width: none; }
+    .mh-doors a { color: var(--on-ink-2); text-underline-offset: 3px; }
+    .mh-doors a:hover { color: #fff; }
+    /* the sitting chamber, on a light plate: the party hues are not legible
+       straight on the ink band (KD's navy vanishes into it) */
+    .mh-arc {
+      display: block; background: var(--panel); border-radius: var(--radius-lg);
+      padding: 1rem 1.1rem 1rem; text-decoration: none; color: var(--ink);
+      box-shadow: var(--shadow-lg); transition: transform 0.16s ease;
     }
-    /* The arrow is the whole point of the pair — one card reads a vote into a
-       document, the other reads a document back out into votes. */
-    .twoway .dir {
-      display: inline-flex; align-items: center; justify-content: center;
-      width: 1.7rem; height: 1.7rem; border-radius: 999px;
-      background: var(--accent-wash); color: var(--accent-ink);
-      font-size: 1rem; line-height: 1;
-    }
-    .twoway .cta {
-      display: block; margin-top: 0.6rem; font-size: 0.85rem;
-      font-weight: 600; color: var(--accent-ink);
+    .mh-arc:hover { transform: translateY(-2px); color: var(--ink); }
+    .mh-arc-h {
+      display: block; text-align: center; font-size: 0.74rem; font-weight: 700;
+      letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold-deep); margin-bottom: 0.2rem;
     }
 
-    /* ── tabbed per-party panels ─────────────────────────────────────────
-       CSS-only: the radio that owns the tab shows its panel via a sibling
-       selector. The inputs are visually hidden but still focusable, so the pair
-       behaves like the radio group it is — arrow keys move between tabs. */
-    /* positioned so the visually-hidden radios below anchor here rather than to
-       the page — otherwise focusing one can scroll the viewport somewhere odd */
-    .gaptabs { margin-top: 0.9rem; position: relative; }
-    .gaptabs > input {
-      position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-      overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
-    }
-    .tabbar { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-    .tabbar label {
-      display: inline-flex; align-items: center; height: 2.35rem; padding: 0 0.95rem;
-      border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
-      font-size: 0.88rem; font-weight: 600; color: var(--ink-2); cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-    }
-    .tabbar label:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
-    #gt-explicit:checked ~ .tabbar label[for='gt-explicit'],
-    #gt-all:checked ~ .tabbar label[for='gt-all'] {
-      background: var(--accent); border-color: var(--accent); color: #fff;
-    }
-    #gt-explicit:focus-visible ~ .tabbar label[for='gt-explicit'],
-    #gt-all:focus-visible ~ .tabbar label[for='gt-all'] {
-      outline: 2.5px solid var(--accent); outline-offset: 2px;
-    }
-    .tabpanel { display: none; }
-    #gt-explicit:checked ~ .tp-explicit,
-    #gt-all:checked ~ .tp-all_tiers { display: block; }
+    .nowgrid { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+    .now { margin: 0; }
+    .now p { margin: 0.45rem 0 0; font-size: 0.95rem; max-width: none; }
+    .n-k { margin: 0 !important; font-size: 0.72rem !important; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold-deep); }
+    .n-big { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+    .n-big > span:last-child { font-family: var(--display); font-size: 2rem; font-weight: 700; line-height: 1; margin-left: 0.35rem; font-variant-numeric: tabular-nums; }
+    .n-big small { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 0.82rem; font-weight: 500; color: var(--muted); }
+    .n-small { font-size: 0.86rem !important; }
+    .n-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.15rem; font-size: 0.95rem; }
+    .n-list li { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line-soft); padding: 0.18rem 0; }
+    .n-list li:last-child { border-bottom: 0; }
+    .n-list span { font-variant-numeric: tabular-nums; }
 
-    /* the question the bars answer, in a full sentence, directly above them */
-    .gaplead { margin: 0.9rem 0 0.5rem; color: var(--ink-2); max-width: 62ch; }
+    .areagrid { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); }
+    .areacard { margin: 0; padding: 0.8rem 1rem; text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 0.1rem; }
+    .areacard span { font-size: 0.82rem; }
 
-    /* One bar per party, and exactly one number to read. A row is a link to that
-       party's page. */
+    .prows { max-width: 62rem; }
     .prow {
-      display: grid; grid-template-columns: 13rem minmax(0, 1fr) 3.4rem 7rem;
+      display: grid; grid-template-columns: 19rem minmax(0, 1fr) 3.4rem 6.5rem;
       align-items: center; gap: 0.9rem; padding: 0.5rem 0.35rem;
       text-decoration: none; color: inherit; border-radius: 6px;
     }
     .prow:hover { background: var(--panel-2); }
-    .prow .pr-name { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; }
-    .prow .pr-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pr-name { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.5rem; align-items: center; min-width: 0; }
+    .pr-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .pr-role { grid-column: 2; font-size: 0.78rem; }
     .prow .bar { display: block; height: 10px; border-radius: 999px; background: #ebe8df; overflow: hidden; }
     .prow .bar > span { display: block; height: 100%; border-radius: 999px; }
-    /* the one figure that carries the row */
-    .prow .pr-pct { text-align: right; font-weight: 700; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
-    .prow .pr-n { text-align: right; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+    .pr-pct { text-align: right; font-weight: 700; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+    .pr-n { text-align: right; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+    .prows figcaption { max-width: 72ch; }
 
-    @media (max-width: 760px) {
-      /* name and figure on one line, the bar and its count beneath — the name
-         column cannot shrink below its own text and the bar cannot shrink below
-         being a bar, so they stop sharing a line before either is unreadable */
-      .prow {
-        grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-areas: 'name pct' 'bar count';
-        row-gap: 0.3rem; column-gap: 0.7rem; padding: 0.6rem 0.35rem;
-      }
-      .prow .pr-name { grid-area: name; }
-      .prow .bar { grid-area: bar; align-self: center; }
-      .prow .pr-pct { grid-area: pct; }
-      .prow .pr-n { grid-area: count; }
+    .howgrid { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-bottom: 1rem; }
+    .how { margin: 0; position: relative; padding-top: 1.2rem; }
+    .how strong { display: block; font-family: var(--display); font-size: 1.14rem; margin: 0.35rem 0 0.3rem; }
+    .how p { margin: 0; font-size: 0.93rem; color: var(--ink-2); max-width: none; }
+    .h-n {
+      display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem;
+      border-radius: 50%; background: var(--ink); color: #fff; font-weight: 700; font-size: 0.9rem;
     }
-    /* Flex with a real gap, not margin-right on inline spans: at 0.8rem with
-       17px discs this was the smallest thing on the page, and on a phone it is
-       the only key to nine lines the chart itself can no longer label legibly. */
-    .legend {
-      display: flex; flex-wrap: wrap; align-items: center;
-      gap: 0.5rem 0.85rem; font-size: 0.88rem; margin: 0.55rem 0 0;
+
+    .termgrid { display: grid; gap: 0.8rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); max-width: 62rem; }
+    .termcard { margin: 0; text-decoration: none; color: inherit; display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.7rem; align-items: baseline; }
+    .tc-name { font-family: var(--display); font-size: 1.6rem; font-weight: 700; }
+    .tc-state {
+      justify-self: start; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em;
+      color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0.05rem 0.5rem;
     }
-    .legend > span { display: inline-flex; align-items: center; gap: 0.32rem; white-space: nowrap; }
-    .swatch { display: inline-block; width: 0.85em; height: 0.85em; border-radius: 50%; }
-    @media (max-width: 560px) {
-      .legend { gap: 0.6rem 0.9rem; font-size: 0.92rem; margin-top: 0.7rem; }
-    }
+    .tc-state[data-open] { color: #1d5c2f; border-color: #b9d9c0; background: #eef7f0; }
+    .tc-line { grid-column: 1 / -1; font-size: 0.9rem; }
+
+    .tl-h { margin-top: 2.2rem; }
     .timeline { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 0.6rem; }
     .tcell {
       display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -441,18 +434,12 @@ const tierTotal = gap ? Math.max(1, TIERS.reduce((n, tier) => n + gap.tiers[tier
     }
     .tcell:hover { outline: 2px solid var(--accent); }
     .tcell .tn { font-weight: 700; font-size: 0.75rem; }
-    /* no AI coverage for this month: an outlined empty slot, not a filled cell */
     .tcell[data-empty] { box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
-    /* search: a keyed panel rather than a bare h2 with a loose input under it */
-    .searchrow {
-      margin: 2.6rem 0 0.5rem; padding: 1.3rem 1.5rem;
-      background: var(--accent-wash); border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line));
-      border-radius: var(--radius);
-      display: grid; gap: 0.7rem;
+
+    @media (max-width: 760px) {
+      .prow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name pct' 'bar count'; row-gap: 0.3rem; column-gap: 0.7rem; padding: 0.6rem 0.35rem; }
+      .pr-name { grid-area: name; } .prow .bar { grid-area: bar; align-self: center; }
+      .pr-pct { grid-area: pct; } .pr-n { grid-area: count; }
     }
-    .srch-lbl { font-family: var(--display); font-size: 1.24rem; font-weight: 700; }
-    .srch-row { display: flex; gap: 0.5rem; }
-    .srch-row input { flex: 1; font-size: 1rem; background: #fff; }
-    .srch-all { font-size: 0.88rem; justify-self: start; }
   </style>
 </Base>

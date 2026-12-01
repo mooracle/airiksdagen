@@ -1,0 +1,239 @@
+---
+/**
+ * A party's profile: /parti/<code>/.
+ *
+ * Term-neutral on purpose. It answers "who is this party in the Riksdag right
+ * now" from the registry (seats, role, government), then lays the terms side by
+ * side — each with its own figure, computed inside that term and labelled with
+ * it — and links to the full record of each. No number on this page is summed or
+ * averaged across terms.
+ */
+import Base from '../layouts/Base.astro';
+import PartyBadge from '../components/PartyBadge.astro';
+import { getMeta, getAggregate, corpusDocsByParty, corpusCitationStats } from '../lib/data';
+import { docTitle } from '../lib/doctext';
+import {
+  chamberSeats, currentTerm, formedGovernment, listTermsNewestFirst, previousTerm,
+  roleInTerm, termLabel, type Term,
+} from '../lib/terms';
+import { decisionsOfTerm, termsWithVotes } from '../lib/votes';
+import { count, dateLong, dateShort, joinList, nfmt, signed } from '../lib/format';
+import { useTranslations, localePath, type Lang } from '../i18n/ui';
+
+interface Props { lang: Lang; code: string }
+const { lang, code } = Astro.props;
+const t = useTranslations(lang);
+const sv = lang === 'sv';
+const meta = getMeta();
+const party = meta.parties[code];
+const name = party?.name ?? code;
+const lc = code.toLowerCase();
+
+const now = currentTerm();
+const before = previousTerm(now);
+const seatsNow = now.seats[code] ?? 0;
+const seatsBefore = before?.seats[code] ?? null;
+const gov = formedGovernment(now);
+const roleNow = roleInTerm(code, now);
+const ROLE = { government: 'role.government', support: 'role.support', opposition: 'role.opposition' } as const;
+
+/** The sentence under the name: seats, change, and where the party stands. */
+const standing = (() => {
+  const range = termLabel(now.id);
+  const delta = seatsBefore == null ? '' : sv
+    ? ` (${signed(seatsNow - seatsBefore)} sedan valet ${before!.election.slice(0, 4)})`
+    : ` (${signed(seatsNow - seatsBefore)} since the ${before!.election.slice(0, 4)} election)`;
+  const head = sv
+    ? `${name} har ${seatsNow} av riksdagens ${chamberSeats()} mandat ${range}${delta}`
+    : `${name} holds ${seatsNow} of the Riksdag’s ${chamberSeats()} seats ${range}${delta}`;
+  if (!gov || !roleNow) return `${head}.`;
+  const who = `${gov.name} (${joinList(lang, gov.coalition)})`;
+  const when = gov.start_planned
+    ? sv ? `, som tillträder ${dateLong(lang, gov.start)}` : `, due to take office on ${dateLong(lang, gov.start)}`
+    : '';
+  if (roleNow === 'government') {
+    return sv ? `${head} och ingår i regeringen ${who}${when}.` : `${head} and is part of the ${who} government${when}.`;
+  }
+  if (roleNow === 'support') {
+    return sv
+      ? `${head} och är stödparti till regeringen ${who}${when}.`
+      : `${head} and supports the ${who} government${when} from outside it.`;
+  }
+  return sv
+    ? `${head} och sitter i opposition mot regeringen ${who}${when}.`
+    : `${head} and sits in opposition to the ${who} government${when}.`;
+})();
+
+interface Gap {
+  per_party: Record<string, {
+    n_decisions: number;
+    explicit: { n: number; gap: number; gap_rate: number | null };
+    all_tiers?: { n: number; gap: number; gap_rate: number | null };
+  }>;
+}
+const analysed = termsWithVotes();
+const terms = listTermsNewestFirst().map((term: Term) => ({
+  term,
+  seats: term.seats[code] ?? 0,
+  role: roleInTerm(code, term),
+  gap: analysed.has(term.id) ? getAggregate<Gap>('gap', term.id)?.per_party?.[code] ?? null : null,
+  analysed: analysed.has(term.id),
+}));
+
+// The latest decisions of the newest term that has any, with this party's line.
+const latestTerm = listTermsNewestFirst().find((x) => analysed.has(x.id)) ?? null;
+const latest = latestTerm
+  ? decisionsOfTerm(latestTerm.id).slice(0, 8).map((d) => {
+      const tally: Record<string, number> = {};
+      for (const v of d.votes) tally[v.pos[code] ?? 'Frånvarande'] = (tally[v.pos[code] ?? 'Frånvarande'] ?? 0) + 1;
+      const against = d.votes.filter((v) => v.miss.includes(code)).length;
+      return { d, tally, against };
+    })
+  : [];
+
+// Same grouping and counts as the term record and the party index.
+const cites = corpusCitationStats();
+const docs = (corpusDocsByParty(meta.hemicycle_order).byParty[code] ?? []).filter((s) => cites.has(s));
+const partyName = (c: string): string => meta.parties[c.toUpperCase()]?.name ?? c.toUpperCase();
+const docLabel = (slug: string): string => docTitle(slug, { sv, partyName }).split(' — ')[0];
+const pctText = (v: number | null | undefined) => (v == null ? '–' : `${(v * 100).toFixed(0)}${sv ? ' %' : '%'}`);
+const desc = `${standing} ${sv
+  ? 'Vad partiet skrev i sitt valmanifest och partiprogram — och hur det sedan röstade.'
+  : 'What the party wrote in its manifesto and programme — and how it then voted.'}`;
+---
+
+<Base lang={lang} title={name} description={desc} path={`/parti/${lc}/`}>
+  <p class="eyebrow">{roleNow ? t(ROLE[roleNow]) : t('party.kicker')} · {count(lang, seatsNow, 'seat')}</p>
+  <h1 class="ptitle"><PartyBadge code={code} parties={meta.parties} size={36} /> {name}</h1>
+  <p class="lede">{standing}</p>
+
+  <h2 class="rule">{sv ? 'Mandatperiod för mandatperiod' : 'Term by term'}</h2>
+  <p class="muted tnote">
+    {sv
+      ? 'Varje siffra räknas inom en mandatperiod och mot det valmanifest partiet gick till val på just då. Inget räknas ihop över mandatperioder.'
+      : 'Each figure is computed inside one term, against the manifesto the party stood on at that election. Nothing is pooled across terms.'}
+  </p>
+  <div class="tgrid">
+    {terms.map(({ term, seats, role, gap, analysed: has }) => (
+      <div class="card tcard" style={`--pc:${party?.color ?? 'var(--line)'}`}>
+        <p class="t-head">
+          <a href={localePath(lang, `/mandatperiod/${term.id}/`)}>{termLabel(term.id)}</a>
+          <span class="t-state" data-open={term.status === 'open' ? '' : undefined}>{term.status === 'open' ? t('term.open') : t('term.closed')}</span>
+        </p>
+        <p class="t-facts">
+          <b>{seats}</b> {sv ? 'mandat' : 'seats'}
+          {role && <> · {t(ROLE[role])}</>}
+        </p>
+        {gap && gap.explicit.gap_rate != null ? (
+          <>
+            <div class="stat">
+              <span class="num">{pctText(gap.explicit.gap_rate)}</span>
+              <span class="lbl">{sv ? 'av partiets uttryckliga åtaganden röstade det emot' : 'of its explicit commitments, it voted against'}</span>
+              <span class="meta">{nfmt(lang, gap.explicit.gap)} {sv ? 'av' : 'of'} {nfmt(lang, gap.explicit.n)} · {count(lang, gap.n_decisions, 'vote')}</span>
+            </div>
+            <p class="t-more"><a href={localePath(lang, `/parti/${lc}/${term.id}/`)}>
+              {sv ? `Hela facit ${termLabel(term.id)}` : `The full record ${termLabel(term.id)}`} →
+            </a></p>
+          </>
+        ) : (
+          <p class="muted t-empty">
+            {has ? t('home.noai') : sv
+              ? 'Inga analyserade voteringar ännu. Mandatperiodens voteringar läggs till löpande, mätta mot partiets valmanifest från det här valet.'
+              : 'No analysed votes yet. This term’s votes are added as they come, read against the manifesto the party stood on at this election.'}
+          </p>
+        )}
+      </div>
+    ))}
+  </div>
+
+  {latest.length > 0 && latestTerm && (
+    <>
+      <h2 class="rule">{sv ? 'Så röstade partiet senast' : 'How the party voted most recently'}</h2>
+      <p class="muted tnote">
+        {sv
+          ? `De senaste besluten i mandatperioden ${termLabel(latestTerm.id)} — den senaste med analyserade voteringar.`
+          : `The latest decisions of the ${termLabel(latestTerm.id)} term — the most recent one with analysed votes.`}
+      </p>
+      <ul class="card latest">
+        {latest.map(({ d, tally, against }) => (
+          <li>
+            <span class="l-date muted">{dateShort(lang, d.datum)}</span>
+            <a class="l-title" href={localePath(lang, `/beslut/${d.dok_id}/`)}>{d.title[lang] || d.title.sv}</a>
+            <span class="l-votes">
+              {(['Ja', 'Nej', 'Avstår', 'Frånvarande'] as const).filter((v) => tally[v]).map((v) => (
+                <span class="votechip" data-v={v}>{t(`vote.${v}`)}{d.votes.length > 1 && ` ×${tally[v]}`}</span>
+              ))}
+              {against > 0 && (
+                <span class="l-against" title={t('browser.missTip')}>
+                  {sv ? `plan ≠ röst${against > 1 ? ` ×${against}` : ''}` : `plan ≠ vote${against > 1 ? ` ×${against}` : ''}`}
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p class="more"><a href={`${localePath(lang, '/fall/')}?t=${latestTerm.id}`}>{t('browser.title')} →</a></p>
+    </>
+  )}
+
+  {docs.length > 0 && (
+    <>
+      <h2 class="rule">{sv ? 'Partiets egna dokument' : 'The party’s own documents'}</h2>
+      <p class="muted tnote">
+        {sv
+          ? 'Texterna rösterna mäts mot. Varje citerad rad visar vilka voteringar som lutat sig mot den.'
+          : 'The texts its votes are read against. Each cited line shows which votes leaned on it.'}
+      </p>
+      <ul class="doclist">
+        {docs.map((slug) => (
+          <li>
+            <a href={localePath(lang, `/dokument/${slug}/`)}>{docLabel(slug)}</a>
+            <span class="muted"> · {count(lang, cites.get(slug)!.votes, 'vote')}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  )}
+
+  <p class="more"><a href={localePath(lang, '/parti/')}>← {t('party.title')}</a></p>
+
+  <style>
+    .ptitle { display: flex; align-items: center; gap: 0.6rem; }
+    .tnote { font-size: 0.92rem; margin-top: -0.3rem; }
+    .tgrid { display: grid; gap: 0.9rem; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); max-width: 62rem; }
+    .tcard {
+      margin: 0; border-top: 3px solid var(--pc); border-radius: 3px 3px var(--radius) var(--radius);
+      background-image: none; display: flex; flex-direction: column; gap: 0.6rem;
+    }
+    .t-head { margin: 0; display: flex; align-items: baseline; gap: 0.6rem; }
+    .t-head a { font-family: var(--display); font-size: 1.45rem; font-weight: 700; color: var(--ink); text-decoration: none; }
+    .t-head a:hover { color: var(--accent-ink); text-decoration: underline; }
+    .t-state {
+      font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em;
+      color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0.05rem 0.5rem;
+    }
+    .t-state[data-open] { color: #1d5c2f; border-color: #b9d9c0; background: #eef7f0; }
+    .t-facts { margin: 0; color: var(--ink-2); font-size: 0.95rem; }
+    .tcard .num { font-size: 2.5rem; }
+    .t-more { margin: auto 0 0; font-size: 0.92rem; font-weight: 600; }
+    .t-empty { margin: 0; font-size: 0.9rem; }
+    .latest { list-style: none; padding: 0.3rem 1.1rem; margin: 0.6rem 0 0; max-width: 62rem; }
+    .latest li {
+      display: grid; grid-template-columns: 6.6rem minmax(0, 1fr) auto; gap: 0.3rem 0.9rem;
+      align-items: baseline; padding: 0.6rem 0; border-bottom: 1px solid var(--line-soft);
+    }
+    .latest li:last-child { border-bottom: 0; }
+    .l-date { font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+    .l-title { font-weight: 600; text-decoration: none; }
+    .l-title:hover { text-decoration: underline; }
+    .l-votes { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; justify-content: flex-end; }
+    .l-against { font-size: 0.76rem; font-weight: 700; color: #7a5a10; background: var(--gold-soft); border-radius: 4px; padding: 0.08rem 0.4rem; cursor: help; }
+    .doclist { padding-left: 1.1rem; }
+    .doclist li { margin: 0.35rem 0; }
+    .more { margin-top: 1.2rem; }
+    @media (max-width: 640px) {
+      .latest li { grid-template-columns: minmax(0, 1fr); }
+      .l-votes { justify-content: flex-start; }
+    }
+  </style>
+</Base>

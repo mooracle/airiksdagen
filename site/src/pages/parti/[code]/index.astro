@@ -1,8 +1,8 @@
 ---
-import PartyPage from '../../../pageviews/PartyPage.astro';
+import PartyHub from '../../../pageviews/PartyHub.astro';
 import { getMeta } from '../../../lib/data';
 
-export async function getStaticPaths() {
+export function getStaticPaths() {
   return Object.keys(getMeta().parties).map((code) => ({
     params: { code: code.toLowerCase() },
     props: { partyCode: code },
@@ -12,4 +12,4 @@ export async function getStaticPaths() {
 const { partyCode } = Astro.props;
 ---
 
-<PartyPage lang="en" code={partyCode} />
+<PartyHub lang="sv" code={partyCode} />

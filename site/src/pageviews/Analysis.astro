@@ -1,5 +1,10 @@
 ---
-// The analytics hub: everything comparative about the term, in one place.
+// The analytics hub: everything comparative about ONE term, in one place.
+//
+// Term-scoped by construction: every section takes the term id and reads only
+// that term's aggregates. Nothing here is summed or averaged across terms — the
+// plan a party is read against changes at each election, so a pooled rate would
+// mix two yardsticks. The switcher at the top is the only way to another term.
 //
 // The four AI-side sections below (areas, flips, pairs, coalition) used to hang
 // off /parti/, which left this page holding two real-vote tables and left the
@@ -16,17 +21,25 @@ import AreaStats from './AreaStats.astro';
 import CoalitionSection from './CoalitionSection.astro';
 import FlipSection from './FlipSection.astro';
 import PairsMatrix from './PairsMatrix.astro';
-import { getMeta, getAggregate } from '../lib/data';
+import TermSwitch from '../components/TermSwitch.astro';
+import { getAggregate } from '../lib/data';
+import { getTerm, govWords, termLabel } from '../lib/terms';
+import { decisionsOfTerm, termsWithVotes, votesOfTerm } from '../lib/votes';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
-interface Props { lang: Lang }
-const { lang } = Astro.props;
+interface Props { lang: Lang; term: string }
+const { lang, term } = Astro.props;
 const t = useTranslations(lang);
-const meta = getMeta();
+const sv = lang === 'sv';
+const label = termLabel(term);
+const words = govWords(lang, getTerm(term));
+const nVotes = votesOfTerm(term).length;
+const nDecisions = decisionsOfTerm(term).length;
+const analysed = termsWithVotes();
 
-const defeats = getAggregate<{ votering_id: string; datum: string; rubrik: string; bet: string; gov_pos: string; outcome: string }[]>('gov_defeats') ?? [];
-const gap = getAggregate<{ n_decisions: number; headline: { n: number; gap: number; gap_rate: number | null } }>('gap');
-const flips = getAggregate<{ n_flipped: number }>('flips');
+const defeats = getAggregate<{ votering_id: string; datum: string; rubrik: string; bet: string; gov_pos: string; outcome: string }[]>('gov_defeats', term) ?? [];
+const gap = getAggregate<{ n_decisions: number; headline: { n: number; gap: number; gap_rate: number | null } }>('gap', term);
+const flips = getAggregate<{ n_flipped: number }>('flips', term);
 
 const nf = new Intl.NumberFormat(lang === 'sv' ? 'sv-SE' : 'en-GB');
 
@@ -42,9 +55,10 @@ const sections = [
 ].filter((s) => s.on);
 ---
 
-<Base lang={lang} title={t('analysis.title')} description={t('analysis.intro')} path="/analys/">
-  <p class="eyebrow">{t('analysis.kicker')}</p>
-  <h1>{t('analysis.title')}</h1>
+<Base lang={lang} title={`${t('analysis.title')} ${label}`} description={t('analysis.intro')} path={`/analys/${term}/`}>
+  <p class="eyebrow">{sv ? `Riksdagen ${label}` : `The Riksdag ${label}`}</p>
+  <h1>{t('analysis.title')} <span class="muted">{label}</span></h1>
+  <TermSwitch lang={lang} current={term} hrefFor={(id) => (analysed.has(id) ? `/analys/${id}/` : null)} />
   <p class="lede">{t('analysis.intro')}</p>
 
   {/* Only figures that are genuinely totals — `gov_defeats()` is uncapped, so
@@ -52,8 +66,8 @@ const sections = [
       would state a limit as a fact. */}
   <div class="statgrid">
     <div class="stat">
-      <span class="num">{nf.format(meta.n_cases)}</span>
-      <span class="lbl">{t('browser.title')}</span>
+      <span class="num">{nf.format(nVotes)}</span>
+      <span class="lbl">{sv ? `voteringar i ${nf.format(nDecisions)} beslut` : `votes in ${nf.format(nDecisions)} decisions`}</span>
     </div>
     {gap && (
       <div class="stat">
@@ -89,19 +103,19 @@ const sections = [
 
   {/* Where each party departs from its own habit of following its plan — the
       topic-level cut of the divergence everything else here counts. */}
-  <AreaStats lang={lang} />
+  <AreaStats lang={lang} term={term} />
 
   {/* What that divergence would have cost: the divisions whose outcome the
       documented commitments alone would have reversed. */}
-  <FlipSection lang={lang} />
+  <FlipSection lang={lang} term={term} />
 
   {/* Who ends up voting together — the real matrix, and the same measurement
       over the plan-implied votes. Sets up the coalition question below it. */}
-  <PairsMatrix lang={lang} />
+  <PairsMatrix lang={lang} term={term} />
 
   {/* Coalition analysis, formerly its own /koalition/ page and nav item. Last of
       the AI-side sections because its caveat is the caveat for all of them. */}
-  <CoalitionSection lang={lang} />
+  <CoalitionSection lang={lang} term={term} />
 
   {/* ── From here down: no AI. Straight from the Riksdag's voting data. ── */}
   <p class="eyebrow">{t('analysis.secChamber')}</p>
@@ -124,7 +138,7 @@ const sections = [
         ))}
       </tbody>
     </table>
-    <p class="muted note">{t('analysis.defeatsNote')}</p>
+    <p class="muted note">{t('analysis.defeatsNote').replace('{gov}', words.gov)}</p>
   </div>
 
   {/* The dissenter league is gone. Its top row was 25 votes against the party
