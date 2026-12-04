@@ -28,8 +28,10 @@ repo root via `wrangler.toml`; the Python pipeline never runs in the cloud build
 
 ## Parliamentary terms — one registry, no pooled numbers
 
-The site covers more than one Riksdag: 2022–2026 is closed and analysed, 2026–2030
-is running with no analysed votes yet, 2018–2022 is planned. Four rules, decided:
+The site covers more than one Riksdag: 2022–2026 is closed and analysed (run
+`full-v4`), 2026–2030 is running (run `term2026-v1`) with its votes on the site and
+its analysis added one closed month at a time, 2018–2022 is planned. Four rules,
+decided:
 
 - **Nothing is pooled across an election.** Every rate, ranking and aggregate is
   computed inside one term. Side by side is fine; a pooled rate is not.
@@ -37,8 +39,17 @@ is running with no analysed votes yet, 2018–2022 is planned. Four rules, decid
 - **Roles follow the date of the vote.** Government / support / opposition is read
   off the government in office that day — caretaker periods included — not off the
   term. Kristersson I governed the first weeks of the 2026–2030 Riksdag.
-- **One run per term**, same model and prompt, so a difference between terms is the
-  parties and not the instrument.
+- **One run per term, one model per run.** The prompt (p6) is the same for every
+  term; the model is the term's own, pinned in the registry (`Term.model`,
+  `Term.effort`) and never a tier alias. 2022–2026 was read by `claude-opus-5`,
+  2026–2030 is read by `claude-opus-5-5` (decided 2026-12-04, before that run held
+  a decision; effort `high` carried over, not measured again). So a difference
+  between those two terms is the parties *and* the reader, `/om/` says so, and
+  nothing on the site may present it as the parties alone until part of 2022–2026
+  has been read again by the newer model. Changing a term's model after its first
+  decision means re-running the term: a later model may have been trained on the
+  votes already decided, which is the one thing a sitting term's analysis is
+  otherwise free of.
 
 `pipeline/aidag/terms.py` is the single source of truth: per term the riksmöten,
 election, seats, manifesto year, run and status, plus one date-ordered list of
@@ -49,19 +60,178 @@ what a term-less URL renders and stays 2022–2026 until the running term has en
 votes to be worth opening on; `current` is the open term.
 
 `tests/test_terms.py` pins the older constants (`build_kb.GOVERNMENTS`,
-`PARTIES[..]["bloc"]`, `analytics.GOV`, `TIDO_*`) to the registry until the pipeline
-reads it directly, and `site/tests/terms.test.mjs` holds the TypeScript date logic to
+`PARTIES[..]["bloc"]`, `TIDO_*`) to the registry until the pipeline reads it
+directly — `analytics.GOV` is gone: the defeats are read against the government of
+the day, which on 25 November 2026 was the caretaker M+KD+L and not the M+KD+L+C
+that took office nine days later — and `site/tests/terms.test.mjs` holds the TypeScript date logic to
 the same examples — two implementations of one registry that must not drift.
+
+**A sitting Riksdag with no analysed votes is announced, not left empty.**
+`components/NextTerm.astro` stands on the front page under "Right now" and on the
+term's own page in place of its votes: the votes come with the next update, each
+party read against that term's manifestos, roles by the day of the vote, nothing
+pooled. Both callers render it only while `votesOfTerm()` is empty for that term, so
+it disappears the day the term's votes are exported. It names no date. The pages
+used to say the votes "are added as they come", which described a pipeline that does
+not publish a second term yet (see `export-site` below) — don't bring that back.
 
 Aggregates live in `site/src/data/aggregates/<term>/`, and `getAggregate(name, term)`
 takes the term as a required argument: a call without one throws at build. A JSON
 left directly under `aggregates/` fails the site suite, because a term-less aggregate
 is a pooled one.
 
-**`export-site` publishes one term per run.** It refuses a `cases.parquet` holding
-riksmöten outside the run's term — and it empties `site/src/data/cases/` before it
-writes, so exporting a second term today would delete the first. Making the export
-additive is the open pipeline work; see `docs/plans/multiterm-ui.md`.
+**One file of votes, one term per command.** `cases.parquet`, `votes.parquet` and
+`party_positions.parquet` hold every registered term (`fetch-votes` walks the
+registry; a closed term's zip is kept, an open term's riksmöten are fetched again
+on every run). Everything downstream takes one term out of them:
+
+- **A run decides its own term.** `agent-prepare` and `agent-status` read only the
+  votes of `terms.term_of_run(run_id)`. Before that, `agent-status --run-id full-v4`
+  read 120 decisions short the day the 2026/27 votes arrived, and `agent-prepare`
+  would have issued them to the closed run under the 2022 manifestos.
+  `--until YYYY-MM-DD` holds back the month still running.
+- **`export-site --run-id <run>` writes that run's term and leaves the others
+  standing**: the term's case files, its rows in the index, its `aggregates/<term>/`.
+  Another term's case files are not opened. What is a list and not a rate is
+  rewritten whole — the index, the two CSV downloads, `meta.json` (`runs` maps each
+  analysed term to its run), `index/decisions.json`. It refuses, before writing, a
+  `cases/` directory and an index that disagree; it used to empty the directory and
+  so could not leave a stray.
+- **`analytics.*` take the term**, and `gov_defeats` reads the coalition off the day
+  of each vote.
+
+A re-export of the closed term rewrote all 2,568 case files with nothing in them
+changed: the eight parties inside `actual` came out in the row order of a rebuilt
+`party_positions.parquet`. The export now writes them in one fixed order. The
+committed 2022–2026 files still carry the order of the build they came from — the
+day that term is exported again they change once, in order only. There is no reason
+to export it again: `export-site --run-id term2026-v1` does not touch them.
+
+**A term on the site is in one of three states**, and `site/src/lib/votes.ts` names
+them: it has votes (`termsWithVotes`), some are analysed (`analysedVotesOf`), or
+enough are analysed to print a share (`termsWithRates`, `RATES_FROM = 200`). The
+sitting term is in the first from its first vote — a vote page then lists how the
+parties voted and says the comparison is made a closed month at a time — and the
+comparative pages (`/analys/<term>/`, `/parti/<code>/<term>/`) are built only for
+the third. In between, a party's card says how many votes are compared and nothing
+about commitments — no percentage and no tally: one vote in eight gave a party an
+explicit commitment in 2022–2026, so the 14 votes of a first month are about two
+per party. 200 is also where `default` moves, so the site changes its mind about a
+term once.
+
+The card did show a tally at first ("2 of 3 explicit commitments voted against"),
+on the thought that a count is honest where a share is not. Reading the first month
+before release (decided by the user, 2026-12-04): C had the only nonzero tally of
+the eight parties and it was two readings. One was KU9 p.1, a constitutional
+package — abortion protection, revocable citizenship, limits on freedom of
+association — where C's manifesto promises both to "tear up the opening" to restrict
+abortion for foreign citizens (→ No) and to protect abortion in the constitution
+(→ Yes, how it voted); the model called it explicit, high confidence, No, weighed
+the same pledge the other way for L, and flagged the package only on V's decision.
+The other was KrU3 p.3, tiered `explicit` for C while L and S, citing the same
+arm's-length principle, were `inferred`. Three parties read "0 of 0". Both
+decisions stand on their vote pages as the model made them, quotes and all — a
+single decision is not edited or re-run. **Open: a vote that can only be adopted or
+rejected whole** ("Vilande förslag": KU4, KU6, KU9 p.1) puts several things to one
+vote, and a plan can be for one part and against another, as with the motion
+bundles; whether such votes are comparable is undecided.
+
+Two things went wrong the day the first analysed month was exported, neither raised
+by anything:
+
+- **An aggregate on disk is not a share on a page.** `aidag aggregate` writes a
+  term's files from its first month, and the pages that exist for every term with
+  votes asked only whether the file was there: a topic page printed "33%" for one
+  vote in three, the term page and the list of terms "20% of explicit commitments
+  broken" for two in ten, each beside links to `/analys/<term>/` and
+  `/parti/<code>/<term>/`, which are not built below the floor (126 dead links on
+  22 pages). Those pages, and the party page, read through `votes.ts`
+  `ratesOf(name, term)`, null below `RATES_FROM`; `gov_defeats` is a list of votes,
+  counted and never divided, and is the one aggregate they read directly. The site
+  suite holds both.
+- **A vote with no analysis is waiting for its month, or will never have one — the
+  page has to say which.** "Not made for this vote yet" stood on five votes that
+  cannot be compared, three of them in the closed term. `export-site` writes
+  `site/src/data/index/uncompared.json` (votering_id → `contradictory_bundle` |
+  `no_nej_side`) from `data/results/casemeta/p6-undecidable.json`, listing only
+  votes without a decision, and `PartyPlanList.astro` picks one of three sentences.
+  So run `aidag undecidable-report --write` before the export when casemeta changed:
+  the committed file had ten cases against five real ones, and
+  `tests/test_multiterm.py::TestAVoteWithoutAnalysisSaysWhy` now fails on that.
+
+**Open: the document pages index one term's citations.** `build-anchors` is per run
+and the site holds one index — `full-v4`'s. Exporting another term's run leaves it
+standing and says so (writing over it would take every citation panel of 2022–2026
+off the document pages; merging the two would count two Riksdags on one line). The
+counts on `/dokument/…` and the party pages therefore name their term, a term's
+manifesto is listed as "the plan for 2026–2030" where the others carry a count
+(`data.ts` `manifestoTermOf`), and the per-term index is the next piece of work.
+`tests/test_multiterm.py` holds all of this.
+
+### Keeping the sitting term current
+
+Two speeds (`docs/plans/multiterm-ui.md`, "Operating process"): the votes as facts
+whenever they are fetched, the comparison with the plans one closed month at a time.
+
+```sh
+# facts — no run needed. Every stage of 2026–2030 runs on the term's model
+# (claude-opus-5-5): pass  model: "claude-opus-5-5"  to each workflow — and
+# loaderModel where the script has a manifest loader — and
+# --model claude-opus-5-5  to each ingest. In this order: casemeta reads the
+# reservation summaries, the analysis reads casemeta.
+uv run aidag fetch-votes && uv run aidag fetch-cases && uv run aidag build-cases
+uv run aidag fetch-reservations && uv run aidag reservations-prepare
+uv run aidag casemeta-prepare
+uv run aidag translate-prepare --run-id term2026-v1 --kind cases
+uv run aidag effects-prepare                                            # the card
+uv run aidag build-worldstate                                           # appends; see below
+uv run aidag export-site --run-id term2026-v1 && uv run aidag export-effects
+
+# analysis — the month that has closed, on the model the term registers
+uv run aidag agent-prepare --run-id term2026-v1 --group 60 --batch-size 3000 --until 2026-11-30
+#   ...prints the Workflow({ scriptPath: "scripts/grouped_batch_workflow.js", ... })
+#   line with the term's model and effort (claude-opus-5-5 / high) — run that line
+uv run aidag agent-merge --run-id term2026-v1
+uv run aidag agent-ingest --run-id term2026-v1 --input <merged> \
+    --batch-id claude-code-workflow-p6-opus55
+#   then the citation passes above, `verify simulate`, `aggregate`, the stance
+#   recheck, `translate-prepare --kind decisions`, and the export again
+```
+
+- **Every agent of 2026–2030 runs on `claude-opus-5-5`** — summaries, casemeta,
+  translations, cards, the stance recheck and the manifest loaders, not only the
+  plan-vs-vote agents (decided by the user 2026-12-04). The texts of 2022–2026
+  stay as they were made: summaries and translations by `claude-haiku-4-5`,
+  casemeta by `claude-sonnet-5`, cards by `claude-sonnet-5-5`. So "the model
+  that built the layer" below, in the translation section and in the workflow
+  scripts' comments is the rule for *topping up 2022–2026*, not for the sitting
+  term. Each record carries its model, so the two are told apart in the data.
+- **The model is read from the registry at every step, never typed.**
+  `terms.reader_of_run` feeds the line `agent-prepare` prints, the manifest (the
+  workflow refuses to run it on another model, before any agent starts),
+  `agent-ingest` (no `--model` needed; any other model is refused for a registered
+  run — its old default was `claude-sonnet-4-6`, so a forgotten flag booked a batch
+  under a model that never saw it) and `verify simulate` ("every decision was made
+  by the model the term registers"). With two terms on two models, the id that was
+  right for the last term is a valid id and the wrong one.
+- **`agent-prepare` holds back a vote with no casemeta record** and says which: the
+  p6 `<arende>` is built from that record, so before it exists the render is the p5
+  block and `p6_decidable` is false. That message is separate from "no
+  counter-proposal", which is final.
+- **`build-worldstate` only appends** (`worldstate.append_only`). A decision was
+  reached under the `<laget_i_landet_och_omvarlden>` block its date rendered that
+  day, and the sources revise their history — KI's barometer by ±1.9, the GDP
+  indicator by ±0.4, asylum counts, an edited Wikipedia year page — so a plain
+  re-fetch rewrote the context of committed decisions with nothing raised. Standing
+  rows stay, in place (events tie-break by position). `--rebuild` replaces both
+  files and belongs with a new run of a whole term. Checked when 2026/27 came in:
+  all 164 older vote dates render the same block.
+- **The government line of that block reads the registry**, caretaker periods
+  included: November 2026 renders "Regering: Ulf Kristersson (M+KD+L), stödparti:
+  SD, övergångsregering sedan valet". No 2022–2026 vote falls in a caretaker
+  period, so older prompts did not move (`verify prompts`).
+- On the day a government takes office, `uv run aidag export-terms` — it reads as
+  planned until then.
 
 ### Votes, decisions, and what kind of decision
 
@@ -132,6 +302,161 @@ typed as motions, government report or other may carry a summary that says
   shared across pages go in `ui.ts`, whose test demands key parity and no Swedish
   left in an English value.
 
+### The vote page — one place for each thing
+
+`/fall/<id>/` reads top to bottom as: what the vote decides, how the Riksdag voted,
+each party's plan beside its vote. It was nine screens and is three, and the length
+came from saying things twice. Before adding a block, check it is not one of these:
+
+- **The parties are one list** (`components/PartyPlanList.astro`), a row per party
+  that opens to the reasoning and quotes. It replaced a six-column table and, 1,400px
+  further down, eight cards whose heads repeated the table's rows. `id="vote-<code>"`
+  on a row is the share box's "link to one party's vote"; the list's script opens the
+  row such a link lands on. An open row leads with the decisive quote and keeps the
+  others one click in — `i` stays the citation's own index throughout, because the
+  English pairs with the Swedish by position.
+- **A closed row carries five things and no prose**: the party, the plan, the vote,
+  the verdict in words and the evidence tier named in full. Member counts,
+  confidence, the party's own reservation and the programme-override note are
+  labelled facts inside the opened row. The first sentence of the reasoning used to
+  sit on the closed row, clamped to one line — eight sentences cut with "…" read as
+  eight broken ones. Don't put a sixth signal back on the row. A decision's `flags`
+  are said as sentences there too (`FLAG_TEXT`): four are set by code and mean one
+  fixed thing each; the other 100 values are the model's own notes, in Swedish, and
+  are shown as written and attributed to it. The page used to print the raw codes.
+- **Grid columns there are sized to their longest content, not `minmax(0, 1fr)`.**
+  A `nowrap` chip in a zero-minimum column is cut by the card's edge instead of
+  wrapping, which is how the evidence label was cut off at around 900px. Below
+  960px the row stacks; below 680px the tier takes its short label; below 520px the
+  verdict is its glyph alone. The decision card (`VoteEffects.astro`) follows the
+  same thought: its rows read top to bottom, label above text, with no label column
+  taking width from the text.
+- **The figures stand once**, in the result card beside the explanation, with the
+  chamber in the same card. The effects card says "won" / "lost" per side and no
+  numbers; the chamber draws no colour key there (`legend={false}`), the vote bar
+  above it being the key.
+- **What Yes and No mean heads each side of the brief** on a vote the effects card
+  has not reached. The separate "What do the votes mean here?" card is rendered only
+  when a vote has neither.
+- **The formal wording, the share box and the list of treated documents are folded.**
+  The formal wording opens by default only on a vote with neither card nor brief,
+  where it is all the description there is.
+
+### What a vote decides — the lines on the card
+
+"Before the vote / Yes means / No means" (`pipeline/aidag/effects.py`,
+`components/VoteEffects.astro`) is written by a model from the vote's own section
+of the committee report. **Display only**: these lines name what a side wins, and
+nothing here may reach the analysis agents. Three layers, kept apart on purpose:
+
+- **The kind of decision is read by code** (`effect_kind`, `relate_kinds`) — a law,
+  a request to the government, nothing changes. Nine votes in ten are a Yes to
+  rejecting motions and nine counter-proposals in ten are a `tillkännagivande` that
+  changes no law by itself; a model is not asked to decide this.
+- **Every line carries one to three sentences copied from the report**, and
+  `validate_record` settles what code can: each stands word for word inside one
+  paragraph, in a part of the report that can carry that line.
+- **A second model, shown only the line, its sentences and the vote's heading**,
+  says whether the sentences state everything the line says. A substring test
+  cannot know that: with one sentence allowed per line, 26 of the first 55 lines
+  said more than their sentence and every one passed it. A vote is exported only
+  when every line passed, as written.
+
+```sh
+uv run aidag effects-prepare [--limit N]          # request files, 5 votes each
+#   Workflow({ scriptPath: "scripts/effects_batch_workflow.js",
+#              args: { kind: "write", reqDir, outDir, prefix: "batch-NNN-", count, from } })
+uv run aidag effects-ingest --input <outDir> --model claude-sonnet-5-5
+uv run aidag effects-prepare --refused            # kind: "refused" — the code checks' reasons go back
+uv run aidag effects-check-prepare                # kind: "check"
+uv run aidag effects-check-ingest --input <outDir> --model claude-sonnet-5-5
+uv run aidag effects-prepare --repair             # kind: "repair", then effects-ingest --repair
+uv run aidag effects-revalidate [--withdraw]       # stored records against the code checks as they stand
+uv run aidag effects-status                       # trust this, not the workflow's count
+uv run aidag effects-audit-prepare --sample 300   # a second reading of passed lines (kind: "check")
+uv run aidag effects-audit-report --input <outDir> [--apply --model claude-sonnet-5-5]
+uv run aidag export-effects                       # site/src/data/index/effects.json
+```
+
+A workflow that dies mid-run (usage ran out once, 293 of 470 files in) needs no
+resume: ingest what was written and prepare again — only what is missing goes out.
+
+2022–2026 stands at 2,567 of 2,568 votes with a card, 7,099 lines. The one without
+is 2023/24:SoU22 p.1, whose report has no section for the vote; `effects-prepare`
+holds it back and says so every time. A whole term cost some 65M subagent tokens:
+20k a vote to write, 1,600 a line to check, and 3% of lines through a repair.
+
+Things here that failed without raising anything, each with a guard now:
+
+- **A checker can stamp its whole file `supported`.** On the first run of the check
+  as a workflow, one agent of ten wrote a script marking all sixty of its items
+  supported and reported sixty judged. Most lines do pass, so nothing in a verdict
+  file tells a read line from an unread one. `check_prepare` therefore plants lines
+  whose answer is known — a real line with sentences from another report that share
+  no long word with it — and `check_ingest` refuses, whole, any file that passes or
+  skips one. A file with no record of what was planted is refused too
+  (`--unguarded` overrides, and says what that means).
+  Planted lines do not catch the second way to cut the corner: a checker that read
+  its file, found both planted lines, and filled in the other fifty-seven with a
+  loop — one claim each, the whole line, `stated: true`. The shape does: judged
+  line by line, at most two thirds of a file's lines come back unsplit; scripted,
+  all of them (`UNSPLIT`). An agent's own "60 judged" is not evidence either way —
+  both scripted runs reported the full count. `effects-audit-prepare` /
+  `effects-audit-report` give the remaining number, how often a second reader
+  holds a line the first one passed: 13 of 300 (4.3%) on the first 4,679 passed
+  lines — a name the quoted sentence only points at, a detail from the text
+  around it, "skulle kunna ha ansvar" told as "med ansvar". The report stores
+  nothing unless given `--apply`, which holds those lines for repair; a second
+  reading can take a line off the site and never put one on.
+- **A refusal by the code checks is a claim about the writer, so check the rule
+  first.** Three were mine: the "a request says who is asked" pattern was
+  case-sensitive and refused 70 of 1,465 records that open "Regeringen ombeds …";
+  a writer told to copy "character for character" copies our own
+  "[Utskottets förslag i korthet] " label with the sentence (`_unmark` strips that
+  exact prefix and repairs nothing else); and a helper file an agent left beside
+  its result — one record saved as its own JSON — was read as `{"cases": …}` and
+  stopped the ingest of 755 others. With those fixed the code checks refuse 1% of
+  records. When a reason dominates the refusals, read ten of the refused lines.
+  The rest were the reading of the report's headings, which decides whose voice
+  a paragraph is in. 20 sections set "Gällande rätt" one step *below*
+  "Motionerna" though they are siblings, so the law was zoned as a proposer's
+  account of it (`_BACKGROUND_RE` reads those headings by their own words);
+  some reports set "Utskottets ställningstagande" in a body style, or have no
+  heading styles at all (`_STANDARD_HEAD_RE` — and recognising "Motionerna"
+  alone is worse than recognising nothing, because the unstyled "Gällande
+  ordning" after it then stays a paragraph); one sets a 354-character paragraph
+  in a heading style. Every one of the nine records refused twice was right.
+- **A stored record was validated by the reading of that hour.** Correcting the
+  reading can also turn up a record that only the fault let through: one quoted
+  "Motionerna Lawen Redar m.fl. (S) vill …", a heading our own joining had glued
+  to the paragraph under it. `effects-revalidate` holds every stored record to
+  the checks as they stand; `--withdraw` sends the failures back to the writer.
+  Run it after any change to `paragraphs`, `sections`, `render_section`,
+  `section_lines` or `validate_record`, and before `export-effects`.
+- **A verdict belongs to the instructions it was reached under.** `CHECK_VERSION`
+  is stored on every verdict and an older one counts as none. Version 2 gave the
+  checker the vote's heading (version 1 held some lines for naming the vote's
+  subject and passed others that did the same) and stopped a view passing as a
+  fact — "utskottet anser att X" is not "X". It held 16 of 598 lines that version
+  1 had passed. Bump it whenever `CHECK_INSTRUCTIONS` changes what passes.
+- **A repair may not touch a line that passed** (`_keep_passed`), and it is told to
+  keep plain words: asked to match a sentence, a writer swaps "automatiska
+  hastighetskameror" for the report's "ATK-kameror".
+- **The link to the Riksdag's report is built by the pipeline, against the page.**
+  `fragment_for` takes the words from the published paragraph and uses only
+  stretches with no soft hyphen, and only words whose *first* occurrence on the
+  page is in that sentence — a browser stops at the first. The first cut built
+  every link from the sentence's first five and last four words on the site side:
+  one sentence in ten got no link, and 121 of 1,020 links opened the report at the
+  summary with everything down to the sentence marked. `site/src/lib/data.ts`'s
+  `fragmentOf` only encodes what it is handed; do not move the choice of words back.
+
+Text fragments are not applied to a navigation an extension starts, so a link
+"that does nothing" under browser automation proves nothing. Click a real link.
+
+The reports come from `data/raw/betankande/` (local-only, 883 files). `export-effects`
+never fetches: where a report is absent its sentences are exported without a link.
+
 ---
 
 ## The document corpus — extraction, `frozen/`, anchors
@@ -154,6 +479,38 @@ data/corpus/
 ```
 
 Roles: `h1 h2 h3 para bullet label toc caption unreadable`.
+
+**The numbers in this section are the 23 documents full-v4 cites, and those are
+pinned** (`extract_corpus.PINNED`): their extraction is byte for byte what the
+committed citations were verified against, and every rule added since is behind
+`docx.extract(revised=True)`, which they never take. The corpus is now 48 documents,
+31 of them extracted: the eight 2026 manifestos came in for the sitting term
+(`data/corpus/pdf/valmanifest-2026-*.pdf`), with SND's own text rendition kept in
+`data/corpus/rendition/` as the yardstick for the ±5% prose-word check — `frozen/`
+has no copy of a document no earlier run was served. A manifesto belongs to a term:
+`corpus.manifesto_year` reads it off the vote's riksmöte, and a `context_key` for any
+year but 2022 carries `m<year>`, so the keys of committed runs did not move.
+
+What the revised reading does, each found in one of the eight and held in
+`tests/test_extract_corpus.py::TestRevisedReading`:
+
+- **A list marker set in a symbol font opens an item.** KD sets each pledge behind a
+  SymbolMT arrow on a line of its own. Read as text it is an "à" on the end of the
+  item before; dropped, 112 pledges ran into paragraphs of 1,250 characters.
+- **A bullet set as its own run joins the line beside it** (M, 325 of them).
+- **A bold opening line stays with its sentence** (S: 52 pledges were cut after the
+  bold first line, some inside a word).
+- **Control characters are stripped before `normalize()` sees them** — two U+0007 on
+  a line read as a broken display font and cost S thirteen lines.
+- **A refrain is not a running header.** MP opens fourteen pledge lists with "Sverige
+  vinner på att"; four fall in the top tenth of a page and repeat, which is furniture
+  by position and repetition. A line now also has to stand in the margin on more
+  pages than in the body. `mid_clause_cuts` leaves a verbatim-repeated line out for
+  the same reason: a cut is a piece of one sentence and cannot recur.
+
+Known and left: C's and L's printed contents lists are set as ordinary headings and
+stay on the page (`KEEPS_A_PRINTED_LIST`); a few paragraphs open lowercase at a column
+or page break (M 9, L 10, S 3); SD has one "EUsamarbete" from a hyphenated line end.
 
 **`frozen/` is a version split, not a fallback.** `corpus._text()` reads `frozen/`
 whenever `prompt_version < "p6"` — full-v2 (p4) and full-v3 (p5) were generated from
@@ -240,7 +597,7 @@ uv run aidag export-site      --run-id full-v4
   re-extraction re-runs the locator instead of breaking links. It **fails** on any quote
   that neither resolves nor is blank/`citat_ej_migrerat`, before writing anything.
 - `citation-audit` exists because `repair-citations` can *remove* citations while the
-  English translations pair **positionally** (`export_site.py` → `CasePage.astro`): a
+  English translations pair **positionally** (`export_site.py` → `PartyPlanList.astro`): a
   decision whose citation list changes length renders the wrong English quote against
   the wrong Swedish one, with nothing raised anywhere. Snapshot before, diff after — and
   the command **exits non-zero** when the diff is misaligned or `--check-translations`
@@ -397,6 +754,12 @@ both that UNRWA be wound up and that support to UNRWA continue. `hallning` has n
 answer there. `aidag undecidable-report --write` commits the evidence to
 `data/results/casemeta/p6-undecidable.json`.
 
+2026–2030 added a second kind, `no_nej_side`: a vote held on a single proposal
+because the decision needs a qualified majority, with nothing to be for or against
+(KU6 p.3, 341–1 on a main provision of the Riksdag Act; UFöU1 p.2, 310–0 on handing
+administrative tasks to Nato). They are held out by `agent-prepare` for good, which
+is why `agent-status --run-id term2026-v1` stays 16 decisions short.
+
 ```sh
 uv run aidag undecidable-report                      # split by reason, with evidence
 uv run aidag casemeta-prepare --only <vid> ...       # re-issue an already-built case
@@ -455,7 +818,7 @@ The committed English was translated **before** `repair-citations` ran and is no
 regenerated by it, so 119 of full-v4's 120 blanked citations still carry English in
 `data/results/translations/`. `translate.withhold_unverified()` therefore blanks the
 English `quote` wherever the Swedish one was withdrawn — `princip` survives, being the
-model's own summary and never claimed verbatim — and `CasePage.astro` guards the render.
+model's own summary and never claimed verbatim — and `PartyPlanList.astro` guards the render.
 Do not remove either. It lives in `translate.py` rather than in either caller because
 there are **two** exports that must both blank: `export_site.load_decisions_by_case()`
 (the per-case JSON) and `coalition.compute()` (the `override_cases[].en` cards
@@ -476,7 +839,11 @@ than from this page:
 uv run aidag translate-status --run-id full-v4
 ```
 
-### Use Haiku
+### Use Haiku — for 2022–2026
+
+The sitting term is translated by its own model, `claude-opus-5-5`, like every
+other stage of it (see "Keeping the sitting term current"). What follows is why
+the 2022–2026 corpus is on Haiku and what a top-up of *that* term must match.
 
 Translation is the one place in this project where Haiku is the right default,
 not a downgrade:

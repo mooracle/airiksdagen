@@ -73,11 +73,19 @@ def build_kb(
 
 
 @app.command("build-worldstate")
-def build_worldstate(force: bool = typer.Option(False)) -> None:
-    """Build per-date worldstate datasets (economy + events, point-in-time)."""
+def build_worldstate(
+    force: bool = typer.Option(False),
+    rebuild: bool = typer.Option(
+        False, help="Replace the committed history with a fresh fetch (re-renders every prompt)."
+    ),
+) -> None:
+    """Extend the per-date worldstate datasets (economy + events, point-in-time).
+
+    Rows already held are kept as they are; only later periods and days are added.
+    """
     from aidag.worldstate import run
 
-    run(force=force)
+    run(force=force, rebuild=rebuild)
 
 
 @app.command("select-pilot")
@@ -171,8 +179,15 @@ def agent_prepare(
         help="p4 = valmanifest+Tidö; p5 = + date-gated partiprogram & budgetmotion; "
         "p6 = policy-first (stance only, vote derived; own plan only)",
     ),
+    until: str = typer.Option(
+        None, help="Hold back votes after this day (YYYY-MM-DD) — the sitting term is "
+        "analysed a closed month at a time",
+    ),
 ) -> None:
-    """Emit the next subagent batch manifest from pending work (checkpoint-aware)."""
+    """Emit the next subagent batch manifest from pending work (checkpoint-aware).
+
+    Issues only the votes of the run's own term.
+    """
     from aidag.agent_run import prepare
 
     prepare(
@@ -182,6 +197,7 @@ def agent_prepare(
         mirror_run=mirror_run,
         prompt_version=prompt_version,
         context_limit=context_limit,
+        until=until,
     )
 
 
@@ -326,6 +342,114 @@ def reservations_status() -> None:
     from aidag.reservations import status
 
     status()
+
+
+@app.command("effects-prepare")
+def effects_prepare(
+    only: list[str] = typer.Option(None, "--only", help="Issue exactly these votering_ids"),
+    ids_file: str = typer.Option(None, "--ids-file", help="JSON list of votering_ids to issue"),
+    per_request: int = typer.Option(5, help="Votes bundled into one agent's request file"),
+    limit: int = typer.Option(None, help="Without --only: issue the next N pending votes"),
+    repair: bool = typer.Option(False, "--repair", help="Re-issue the votes with a line the support check held"),
+    refused: bool = typer.Option(False, "--refused", help="Re-issue the votes whose record the code checks refused"),
+) -> None:
+    """Write request files for the "before / Yes means / No means" lines of a vote (display only)."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    from aidag.effects import prepare
+
+    ids = list(only or [])
+    if ids_file:
+        ids += _json.loads(_Path(ids_file).read_text())
+    prepare(only=ids or None, per_request=per_request, limit=limit, repair=repair, refused=refused)
+
+
+@app.command("effects-ingest")
+def effects_ingest(
+    input: str = typer.Option(..., "--input", help="Directory of agent output JSON files"),
+    model: str = typer.Option(..., help="Model the agents ran on"),
+    replace: bool = typer.Option(False, "--replace", help="Overwrite votes already on file"),
+    repair: bool = typer.Option(False, "--repair", help="Take only the lines the support check held; keep the rest"),
+) -> None:
+    """Validate and store the lines: every quoted sentence must stand in one paragraph the model was shown."""
+    from aidag.effects import ingest
+
+    ingest(input_dir=input, model=model, replace=replace, repair=repair)
+
+
+@app.command("effects-check-prepare")
+def effects_check_prepare(
+    per_request: int = typer.Option(60, help="Lines bundled into one agent's request file"),
+) -> None:
+    """Write request files for the support check: do the quoted sentences state what the line says?"""
+    from aidag.effects import check_prepare
+
+    check_prepare(per_request=per_request)
+
+
+@app.command("effects-check-ingest")
+def effects_check_ingest(
+    input: str = typer.Option(..., "--input", help="Directory of checker output JSON files"),
+    model: str = typer.Option(..., help="Model the checker ran on"),
+    unguarded: bool = typer.Option(False, "--unguarded",
+                                   help="Accept files with no record of planted lines (nothing shows they were read)"),
+) -> None:
+    """Store the support check's verdicts — a file that passed a planted line is refused whole."""
+    from aidag.effects import check_ingest
+
+    check_ingest(input_dir=input, model=model, unguarded=unguarded)
+
+
+@app.command("effects-audit-prepare")
+def effects_audit_prepare(
+    sample: int = typer.Option(300, help="Passed lines to read a second time"),
+    per_request: int = typer.Option(20, help="Lines bundled into one agent's request file"),
+    name: str = typer.Option("audit-1", help="Names the sample: the same name draws the same lines"),
+) -> None:
+    """Write request files for a second, independent reading of a sample of the lines that passed."""
+    from aidag.effects import audit_prepare
+
+    audit_prepare(sample=sample, per_request=per_request, name=name)
+
+
+@app.command("effects-audit-report")
+def effects_audit_report(
+    input: str = typer.Option(..., "--input", help="Directory of the second readers' output JSON files"),
+    apply: bool = typer.Option(False, "--apply", help="Hold every line the second reader held"),
+    model: str = typer.Option("", help="Model the second readers ran on (recorded with --apply)"),
+) -> None:
+    """How often a second reader holds a line the support check passed. Stores nothing without --apply."""
+    from aidag.effects import audit_report
+
+    audit_report(input_dir=input, apply=apply, model=model)
+
+
+@app.command("effects-revalidate")
+def effects_revalidate(
+    withdraw: bool = typer.Option(False, "--withdraw", help="Take failing records out of the store and re-issue them"),
+) -> None:
+    """Every stored record against the code checks as they stand now. Run after changing how a report is read."""
+    from aidag.effects import revalidate
+
+    revalidate(withdraw=withdraw)
+
+
+@app.command("effects-status")
+def effects_status() -> None:
+    """Votes written, votes publishable, and which lines are held and why."""
+    from aidag.effects import status
+
+    status()
+
+
+@app.command("export-effects")
+def export_effects() -> None:
+    """Write site/src/data/index/effects.json — only votes whose every line passed the support check."""
+    from aidag.effects import export_effects as run
+
+    ready, held = run()
+    typer.echo(f"wrote site/src/data/index/effects.json ({ready} votes, {held} held back)")
 
 
 @app.command("casemeta-prepare")
@@ -568,7 +692,11 @@ def agent_merge(
 def agent_ingest(
     run_id: str = typer.Option(..., "--run-id"),
     input: str = typer.Option(..., "--input", help="Workflow result JSON ({sims})"),
-    model: str = typer.Option("claude-sonnet-4-6", help="Model the agents ran on"),
+    model: str = typer.Option(
+        None,
+        help="Model the agents ran on. Default: the model the run's term registers "
+        "(terms.py); any other model is refused for such a run",
+    ),
     batch_id: str = typer.Option(
         "claude-code-workflow", help="Provenance tag, e.g. claude-code-workflow-grouped8"
     ),

@@ -13,7 +13,8 @@ reader who wants to understand the Riksdag without reading the source material.
 - **Roles follow the date.** Government / support / opposition is read off the
   government in office on the day of the vote (caretaker periods included),
   never off a per-term constant.
-- **One run per term**, same model and prompt, so a comparison between terms
+- **One run per term, one model per run** (changed 2026-12-04, see "The second
+  term"). Originally: same model and prompt, so a comparison between terms
   measures the parties and not the instrument.
 
 ## The registry
@@ -23,8 +24,9 @@ election date, seats, manifesto year, published run and status; and one
 date-ordered list of governments with coalition, support parties and agreement.
 `export-site` writes it to `site/src/data/terms.json`; the site reads nothing
 else about terms. `tests/test_terms.py` pins the legacy constants
-(`build_kb.GOVERNMENTS`, `PARTIES[..]["bloc"]`, `analytics.GOV`, `TIDO_*`) to it
-until the pipeline refactor replaces them.
+(`build_kb.GOVERNMENTS`, `PARTIES[..]["bloc"]`, `TIDO_*`) to it until the pipeline
+reads it directly; `analytics.GOV` went on 2026-12-03, when the defeats began
+reading the government of the day.
 
 ## Site data layout
 
@@ -100,10 +102,8 @@ link in the built site points at a missing page. Nothing is committed.
 - **`PartyPage`'s "När koalitionen väger tyngre än de egna dokumenten"** heads
   the override cases for every party, opposition parties included. It predates
   this pass and reads oddly on C's or S's 2022–2026 record.
-- **One export publishes one term.** `export-site` empties `cases/` before it
-  writes, so exporting a second term today would remove the first. The guard in
-  `run()` refuses a `cases.parquet` holding two terms; making the export
-  additive is part of the pipeline work below.
+- ~~**One export publishes one term.**~~ Done 2026-12-03: `export-site` writes
+  the run's term beside the others — see "The second term" below.
 - **File count.** `dist/` holds 12,338 files for one analysed term, and a
   second term of the same size adds about 12,000 — not the 7,000 first written
   here, which left out the embed cards. The free plan stops at 20,000, so two
@@ -111,11 +111,52 @@ link in the built site points at a missing page. Nothing is committed.
 
 ## Not in this pass
 
-- Fetching and analysing 2026/27 votes (needs the pipeline to be term-scoped:
-  `agent-prepare`, `aggregate`, analytics, manifestos by term).
-- Citation anchors per term (`corpus/anchors/` is still one run); needed the day
-  a second run cites a programme that spans two terms.
+- Citation anchors per term (`corpus/anchors/` is still one run). Until then the
+  export leaves the closed term's index standing and the pages name the term
+  their counts are of.
 - A cross-term comparison page — meaningful once two terms hold analysed votes.
+
+## The second term (2026-12-03)
+
+The pipeline holds several terms: `fetch-votes` walks the registry, a run decides
+only its own term (`agent-prepare --until` holds back the running month),
+`analytics` take the term and read the government off the day of the vote,
+manifestos are chosen by the vote's riksmöte, the world-state layer only
+appends, and `export-site` writes one term beside the others.
+
+2026–2030 as it stands: run `term2026-v1` registered; 2026/27 fetched to
+2 December — 18 voteringar, of which 3 are the prime-minister votes and 15 are
+votes on substance in 10 reports (14 in November, 1 on 2 December); the eight
+2026 manifestos extracted; the 15 votes exported as facts. The site shows them
+with result, chamber, party lines and the Riksdag's summary, and says the
+comparison with the plans is made a closed month at a time.
+
+Waiting on model runs, in this order: reservation summaries (13), casemeta (15
+votes: titles, policy area, the counter-proposal the p6 prompt is built from),
+case-text translations (15), the "what the vote decides" cards (15), then the
+November analysis — 14 votes × 8 parties under `claude-opus-5-5` at effort `high`
+— with its citation passes, stance recheck and decision translations.
+
+**The model (2026-12-04).** The term's agents run on `claude-opus-5-5`, the Opus
+current when the term opened, at effort `high`; 2022–2026 stays as read, by
+`claude-opus-5`. The switch was made with no decision yet in `term2026-v1`, so
+it cost nothing to make — after the first month it means re-running the term.
+The model is a field of the registry (`Term.model`), and prepare, the workflow,
+ingest and `verify simulate` all read it from there.
+
+What it costs: two terms, two readers. A side-by-side of 2022–2026 and
+2026–2030 now carries the difference between the models as well as between the
+parties, and the About page says so. What would separate the two again is
+reading a sample of 2022–2026 with the newer model — 200 votes are 1,600
+decisions, about $170 at the rate measured for full-v4 — and comparing stance
+by stance. Not started; it is the user's call. Effort `high` and chunk 10 were
+measured on `claude-opus-5` and are carried over unmeasured.
+
+Presentation of a small term (`site/src/lib/votes.ts`): shares and rankings
+from `RATES_FROM = 200` analysed votes, the same point at which `default` moves;
+below it how many votes are compared — no share and, since 2026-12-04, no tally of
+commitments either (CLAUDE.md, "three states") — and no `/analys/<term>/` or
+`/parti/<code>/<term>/` page.
 
 ## Operating process (decided 2026-12-01)
 
@@ -147,6 +188,8 @@ Proposed:
 
 - One model and prompt per term. If the model is retired mid-term the term is
   re-run; two instruments inside one term is the pooling rule broken sideways.
+  (Decided 2026-12-04: the model is the term's own — 2026–2030 runs on
+  `claude-opus-5-5`, not on the `claude-opus-5` that read 2022–2026.)
 - `default` moves to 2026–2030 at about 200 analysed votes. 2018–2022 is
   published whole when finished, not month by month.
 

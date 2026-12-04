@@ -36,7 +36,8 @@ from collections import defaultdict
 
 import polars as pl
 
-from aidag.config import PARTIES, PARTY_CODES, PROCESSED_DIR
+from aidag import terms
+from aidag.config import PARTY_CODES, PROCESSED_DIR
 
 # The agent diverges from the committee when it votes anything but Ja.
 DIVERGENT = ("Nej", "Avstår")
@@ -180,7 +181,9 @@ def compute(df: pl.DataFrame, run_id: str | None = None) -> dict:
         programme = programme_hits / n
         per_party[p] = {
             "n": n,
-            "bloc": PARTIES[p]["bloc"],
+            # the party's role on the days it voted — one word where it never
+            # changed, 'mixed' in a term that changed government under it
+            "bloc": terms.roles_over(p, sub["datum"].unique().to_list()),
             "coalition_baseline": round(coalition, 4),
             "programme_accuracy": round(programme, 4),
             "programme_lift": round(programme - coalition, 4),

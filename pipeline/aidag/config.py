@@ -44,14 +44,22 @@ VOTERING_ZIP_URL = "https://data.riksdagen.se/dataset/votering/votering-{rm}.jso
 DOKUMENTSTATUS_URL = "https://data.riksdagen.se/dokumentstatus/{dok_id}.json"
 
 # SND (Swedish National Data Service, Univ. of Gothenburg) Vivill archive, which
-# holds the 2022 valmanifest for all eight parties under a Public Domain Mark.
+# holds the valmanifest of every election for all eight parties under a Public
+# Domain Mark. `{year}` is the election year — the term registry's
+# `manifesto_year` — so a second term is an argument here and not a second URL.
 # Two RENDITIONS of the same document, not two documents: /txt is what the p4-p6
 # corpus was built from and what the committed citations verify against, /pdf
 # carries the font metrics and column geometry that structured extraction needs.
 # Swapping one for the other is a source change and is guarded where it happens,
 # never done implicitly.
-SND_TXT_URL = "https://snd.se/sv/vivill/file/{code}/v/2022/txt"
-MANIFESTO_PDF_URL = "https://snd.se/sv/vivill/file/{code}/v/2022/pdf"
+SND_TXT_URL = "https://snd.se/sv/vivill/file/{code}/v/{year}/txt"
+MANIFESTO_PDF_URL = "https://snd.se/sv/vivill/file/{code}/v/{year}/pdf"
+# SND's own text rendition of a manifesto first extracted after p6. The 2022
+# manifestos keep theirs in `frozen/`, where it also serves the older prompt
+# versions; a later manifesto has no pre-p6 text, so its rendition lives here
+# and does one job: the yardstick the PDF extraction is checked against (and the
+# source of the blocks where a PDF has no text layer).
+RENDITION_DIR = CORPUS_DIR / "rendition"
 
 def rm_slug(rm: str) -> str:
     """'2022/23' -> '202223' (used in dump filenames)."""

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { casingLexicon, stripInvisible, type CasingLexicon, type CorpusBlockFile } from './doctext';
 import type { AnchorSummary } from './anchors';
-import { defaultTerm, termOfRm } from './terms';
+import { defaultTerm, listTerms, termOfRm, type Term } from './terms';
 
 // process.cwd() is the site/ project root both in `astro dev` and `astro build`
 // (import.meta.url would point into dist/.prerender after bundling).
@@ -19,6 +19,9 @@ export interface PartyInfo {
 
 export interface Meta {
   run_id: string | null;
+  /** term id -> the run whose decisions the site shows for it; a term with no
+   *  analysed vote is absent. Absent altogether on exports before the second term. */
+  runs?: Record<string, string>;
   n_cases: number;
   parties: Record<string, PartyInfo>;
   hemicycle_order: string[];
@@ -256,6 +259,47 @@ export const getDecisionDocs = (): Record<string, DecisionDocs> =>
   readJson<Record<string, DecisionDocs>>('index/decisions.json');
 export const getCase = (id: string): CaseData => readJson<CaseData>(`cases/${id}.json`);
 
+/** What a side of a vote does, read off its formal wording by the pipeline
+ *  (`effects.effect_kind`) — never chosen by the model that wrote the line. */
+export type EffectKind =
+  | 'law' | 'amend' | 'reject_bill' | 'proceeds' | 'budget' | 'budget_alt' | 'request' | 'approval'
+  | 'eu_opinion' | 'noted' | 'no_change' | 'other';
+export const EFFECT_KINDS: EffectKind[] = [
+  'law', 'amend', 'reject_bill', 'proceeds', 'budget', 'budget_alt', 'request', 'approval',
+  'eu_opinion', 'noted', 'no_change', 'other',
+];
+/** A sentence quoted from the committee report. `frag` is the words its link
+ *  to the Riksdag's own page is built from — the opening, and the close when
+ *  the sentence is long — chosen by the pipeline against the published page
+ *  (`effects.fragment_for`): free of soft hyphens, and occurring nowhere earlier
+ *  on that page. null where no such words exist; the quote is then shown
+ *  unlinked. The site does not choose words itself, see `fragmentOf`. */
+export interface EffectSource { text: string; frag: string[] | null }
+/** One plain line and the sentences of the committee report that state it. */
+export interface EffectLine { sv: string; en: string; sources: EffectSource[] }
+export interface VoteEffects {
+  /** the rule or state of things when the vote was held; null where the report does not say */
+  before: EffectLine | null;
+  yes: EffectLine & { kind: EffectKind };
+  no: (EffectLine & { kind: EffectKind; alt_id: string })[];
+  in_force: string | null;
+}
+/** "Before the vote / Yes means / No means" per vote. Sparse: only votes whose
+ *  every line passed the pipeline's support check are in the file, and a vote
+ *  without a row keeps the older brief. */
+export const getEffects = (): Record<string, VoteEffects> =>
+  readJson<Record<string, VoteEffects>>('index/effects.json');
+
+/** Why a vote has no plan-vs-vote comparison and never will. `no_nej_side`: no
+ *  counter-proposal — the vote was held on a single proposal. `contradictory_bundle`:
+ *  one vote on many motion demands pointing in different directions. */
+export type UncomparedReason = 'no_nej_side' | 'contradictory_bundle';
+/** The votes that cannot be compared with a plan, by id. A vote without analysis
+ *  that is NOT in this file is waiting for its month, if its term is open. */
+export const getUncompared = (): Record<string, UncomparedReason> =>
+  readJson<Record<string, UncomparedReason>>('index/uncompared.json');
+
+
 /**
  * One aggregate of ONE term, or null when that term has none.
  *
@@ -434,6 +478,33 @@ export function getCorpusAnchors(slug: string): AnchorSummary | null {
   return JSON.parse(fs.readFileSync(p, 'utf-8')) as AnchorSummary;
 }
 
+/**
+ * The term whose votes are read against this document as their manifesto, or
+ * null for any other document.
+ *
+ * A manifesto is a term's plan whether or not a citation has been counted on
+ * it. The citation index on the site is ONE run's (see `citationIndexTerm`), so
+ * for the first months of a new Riksdag its manifestos carry no counts — and
+ * every list that sorted documents into "cited" and "not shown to the agents"
+ * filed them under the second, which is false. Lists ask this first.
+ */
+export function manifestoTermOf(slug: string): Term | null {
+  const m = slug.match(/^valmanifest-(\d{4})-/);
+  if (!m) return null;
+  return listTerms().find((t) => String(t.manifesto_year) === m[1]) ?? null;
+}
+
+/** The term whose votes the citation counts on the document pages are — the
+ *  term of the run the index was built from. One run, so one term: the counts
+ *  of two Riksdags are never on one line. Null when no index is exported. */
+export function citationIndexTerm(): Term | null {
+  for (const slug of listCorpusDocs()) {
+    const a = getCorpusAnchors(slug);
+    if (a) return listTerms().find((t) => t.run_id === a.run_id) ?? defaultTerm();
+  }
+  return null;
+}
+
 export interface DocCites {
   /** blocks of the document at least one citation landed on */
   lines: number;
@@ -582,4 +653,12 @@ export function quoteFragment(quote: string): string {
  * so a `-` in its output can only have come from a literal one in the input. */
 function frag(s: string): string {
   return encodeURIComponent(s).replace(/-/g, '%2D');
+}
+
+/** A text fragment from words somebody else has already chosen — `[start]` or
+ *  `[start, end]`. `quoteFragment` picks its own words from a quote, which is
+ *  right for the site's own document pages; a page the site does not render
+ *  (the Riksdag's report) has to be read before the words can be trusted. */
+export function fragmentOf(parts: string[]): string {
+  return parts.map(frag).join(',');
 }

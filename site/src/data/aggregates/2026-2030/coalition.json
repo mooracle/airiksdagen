@@ -1,0 +1,502 @@
+{
+ "n_decisions": 104,
+ "per_party": {
+  "S": {
+   "n": 13,
+   "bloc": "opposition",
+   "coalition_baseline": 1.0,
+   "programme_accuracy": 0.6154,
+   "programme_lift": -0.3846,
+   "authored_reservation_n": 0,
+   "override": {
+    "strict": {
+     "all": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    },
+    "loose": {
+     "all": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    }
+   }
+  },
+  "M": {
+   "n": 13,
+   "bloc": "government",
+   "coalition_baseline": 0.8462,
+   "programme_accuracy": 0.6923,
+   "programme_lift": -0.1538,
+   "authored_reservation_n": 2,
+   "override": {
+    "strict": {
+     "all": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    },
+    "loose": {
+     "all": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    }
+   }
+  },
+  "SD": {
+   "n": 13,
+   "bloc": "support",
+   "coalition_baseline": 0.6154,
+   "programme_accuracy": 1.0,
+   "programme_lift": 0.3846,
+   "authored_reservation_n": 5,
+   "override": {
+    "strict": {
+     "all": {
+      "den": 1,
+      "num": 0,
+      "rate": 0.0
+     },
+     "authored": {
+      "den": 1,
+      "num": 0,
+      "rate": 0.0
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    },
+    "loose": {
+     "all": {
+      "den": 1,
+      "num": 0,
+      "rate": 0.0
+     },
+     "authored": {
+      "den": 1,
+      "num": 0,
+      "rate": 0.0
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    }
+   }
+  },
+  "C": {
+   "n": 13,
+   "bloc": "opposition",
+   "coalition_baseline": 1.0,
+   "programme_accuracy": 0.4615,
+   "programme_lift": -0.5385,
+   "authored_reservation_n": 0,
+   "override": {
+    "strict": {
+     "all": {
+      "den": 2,
+      "num": 2,
+      "rate": 1.0
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 2,
+      "num": 2,
+      "rate": 1.0
+     }
+    },
+    "loose": {
+     "all": {
+      "den": 2,
+      "num": 2,
+      "rate": 1.0
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 2,
+      "num": 2,
+      "rate": 1.0
+     }
+    }
+   }
+  },
+  "V": {
+   "n": 13,
+   "bloc": "opposition",
+   "coalition_baseline": 0.4615,
+   "programme_accuracy": 0.5385,
+   "programme_lift": 0.0769,
+   "authored_reservation_n": 4,
+   "override": {
+    "strict": {
+     "all": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    },
+    "loose": {
+     "all": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    }
+   }
+  },
+  "KD": {
+   "n": 13,
+   "bloc": "government",
+   "coalition_baseline": 0.8462,
+   "programme_accuracy": 0.6154,
+   "programme_lift": -0.2308,
+   "authored_reservation_n": 2,
+   "override": {
+    "strict": {
+     "all": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    },
+    "loose": {
+     "all": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    }
+   }
+  },
+  "MP": {
+   "n": 13,
+   "bloc": "opposition",
+   "coalition_baseline": 0.3846,
+   "programme_accuracy": 0.8462,
+   "programme_lift": 0.4615,
+   "authored_reservation_n": 7,
+   "override": {
+    "strict": {
+     "all": {
+      "den": 1,
+      "num": 0,
+      "rate": 0.0
+     },
+     "authored": {
+      "den": 1,
+      "num": 0,
+      "rate": 0.0
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    },
+    "loose": {
+     "all": {
+      "den": 1,
+      "num": 0,
+      "rate": 0.0
+     },
+     "authored": {
+      "den": 1,
+      "num": 0,
+      "rate": 0.0
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    }
+   }
+  },
+  "L": {
+   "n": 13,
+   "bloc": "government",
+   "coalition_baseline": 0.8462,
+   "programme_accuracy": 0.3077,
+   "programme_lift": -0.5385,
+   "authored_reservation_n": 2,
+   "override": {
+    "strict": {
+     "all": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    },
+    "loose": {
+     "all": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     },
+     "not_authored": {
+      "den": 0,
+      "num": 0,
+      "rate": null
+     }
+    }
+   }
+  }
+ },
+ "per_month": [
+  {
+   "parti": "S",
+   "month": "2026-11",
+   "n": 13,
+   "coalition_baseline": 1.0,
+   "programme_accuracy": 0.6154,
+   "programme_lift": -0.3846
+  },
+  {
+   "parti": "M",
+   "month": "2026-11",
+   "n": 13,
+   "coalition_baseline": 0.8462,
+   "programme_accuracy": 0.6923,
+   "programme_lift": -0.1538
+  },
+  {
+   "parti": "SD",
+   "month": "2026-11",
+   "n": 13,
+   "coalition_baseline": 0.6154,
+   "programme_accuracy": 1.0,
+   "programme_lift": 0.3846
+  },
+  {
+   "parti": "C",
+   "month": "2026-11",
+   "n": 13,
+   "coalition_baseline": 1.0,
+   "programme_accuracy": 0.4615,
+   "programme_lift": -0.5385
+  },
+  {
+   "parti": "V",
+   "month": "2026-11",
+   "n": 13,
+   "coalition_baseline": 0.4615,
+   "programme_accuracy": 0.5385,
+   "programme_lift": 0.0769
+  },
+  {
+   "parti": "KD",
+   "month": "2026-11",
+   "n": 13,
+   "coalition_baseline": 0.8462,
+   "programme_accuracy": 0.6154,
+   "programme_lift": -0.2308
+  },
+  {
+   "parti": "MP",
+   "month": "2026-11",
+   "n": 13,
+   "coalition_baseline": 0.3846,
+   "programme_accuracy": 0.8462,
+   "programme_lift": 0.4615
+  },
+  {
+   "parti": "L",
+   "month": "2026-11",
+   "n": 13,
+   "coalition_baseline": 0.8462,
+   "programme_accuracy": 0.3077,
+   "programme_lift": -0.5385
+  }
+ ],
+ "override_cases": [
+  {
+   "votering_id": "A4FFC05D-04B4-4139-A9EB-A0ED698B0443",
+   "datum": "2026-11-11",
+   "rubrik": "Vilande förslag",
+   "rubrik_en": "Proposal held in abeyance",
+   "utskott": "KU",
+   "parti": "C",
+   "ai_rost": "Nej",
+   "actual": "Ja",
+   "confidence": "high",
+   "coverage": "explicit",
+   "strict": true,
+   "authored_reservation": false,
+   "motivering": "Valmanifestet kräver uttryckligen att abort ska gälla lika för alla i Sverige oavsett medborgarskap och att Tidöregeringens öppning att begränsa aborträtten för utländska medborgare ska rivas upp. Partiprogrammet gör föreningsfriheten till en orubblig princip. Motförslaget förkastar förslaget just för att det öppnar för begränsad aborträtt för utländska medborgare och inskränkt föreningsfrihet, vilket planen stöder, även om planen också vill grundlagsskydda aborträtten.",
+   "citations": [
+    {
+     "document": "valmanifest",
+     "quote": "Abort ska gälla lika för alla som befinner sig i Sverige, oavsett medborgarskap. Riv upp Tidöregeringens öppning att kunna begränsa aborträtten för utländska medborgare.",
+     "princip": "lika aborträtt oavsett medborgarskap"
+    },
+    {
+     "document": "partiprogram",
+     "quote": "Yttrandefrihet, religionsfrihet och föreningsfrihet är därför orubbliga principer, som även innefattar frihet att avstå från religion och från att organisera sig.",
+     "princip": "orubblig föreningsfrihet"
+    },
+    {
+     "document": "partiprogram",
+     "quote": "Alla människor har lika rätt och värde, alla har samma grundläggande rättigheter och skyldigheter.",
+     "princip": "lika rättigheter för alla"
+    },
+    {
+     "document": "valmanifest",
+     "quote": "Grundlagsskydda aborträtten i Sverige och i hela EU.",
+     "princip": "grundlagsskyddad aborträtt"
+    }
+   ],
+   "en": null
+  },
+  {
+   "votering_id": "91EBF5B0-E95C-42DB-A2F4-499E158A98E9",
+   "datum": "2026-11-25",
+   "rubrik": "Stödgivning till film",
+   "rubrik_en": "Support for film",
+   "utskott": "KrU",
+   "parti": "C",
+   "ai_rost": "Nej",
+   "actual": "Ja",
+   "confidence": "high",
+   "coverage": "explicit",
+   "strict": true,
+   "authored_reservation": false,
+   "motivering": "Valmanifestet kräver att principen om armlängds avstånd slås fast och att politisk detaljstyrning av kulturen motverkas. Partiprogrammet säger att även offentligt finansierad kultur ska slippa politiska pekpinnar och ingrepp. Planen stöder därför motförslagets krav att Filminstitutets självständighet och handlingsutrymme värnas i den nya förordningen.",
+   "citations": [
+    {
+     "document": "valmanifest",
+     "quote": "Slå fast principen om armlängds avstånd och motverka politisk detaljstyrning, så att kulturen inte används för politiska syften.",
+     "princip": "armlängds avstånd"
+    },
+    {
+     "document": "partiprogram",
+     "quote": "Även när kulturen är offentligt finansierad mår den bäst av att så långt som möjligt slippa politiska pekpinnar och ingrepp.",
+     "princip": "kultur utan politiska ingrepp"
+    },
+    {
+     "document": "partiprogram",
+     "quote": "Politiken ska akta sig för att agera smakdomare och diktera kulturens innehåll.",
+     "princip": "ingen politisk smakdomare"
+    },
+    {
+     "document": "partiprogram",
+     "quote": "Statliga kulturinstitutioner ska sprida sin verksamhet i hela landet.",
+     "princip": "kultur i hela landet"
+    }
+   ],
+   "en": null
+  }
+ ],
+ "run_id": "term2026-v1"
+}

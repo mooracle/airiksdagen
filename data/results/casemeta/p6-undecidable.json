@@ -1,5 +1,5 @@
 {
- "n_undecidable": 10,
+ "n_undecidable": 5,
  "cases": [
   {
    "votering_id": "A5AB259C-CEA9-4AC6-9627-C86B369FC5A5",
@@ -352,64 +352,19 @@
    ]
   },
   {
-   "votering_id": "9B322D1A-F43D-4F75-A7C0-397819B0FBE8",
-   "beteckning": "CU4",
-   "punkt": 1,
-   "rubrik": "Riksrevisionens rapport om fastighetsbildningen i Sverige",
+   "votering_id": "E80584EC-68E4-4618-9765-34DFE3C3B525",
+   "beteckning": "KU6",
+   "punkt": 3,
+   "rubrik": "Ändring i en huvudbestämmelse i riksdagsordningen",
    "reason": "no_nej_side",
    "n_motions": 0,
    "yrkanden": []
   },
   {
-   "votering_id": "F87D57E7-ABD7-4CA4-A1DB-C3C956FAE75B",
-   "beteckning": "FöU14",
-   "punkt": 1,
-   "rubrik": "Avslag på propositionen",
-   "reason": "no_nej_side",
-   "n_motions": 0,
-   "yrkanden": []
-  },
-  {
-   "votering_id": "13FA18B9-3512-44C9-B1CD-265A8145CD19",
-   "beteckning": "FöU14",
+   "votering_id": "B3B9CE2C-AA2A-4C52-847C-362DB4C7A6C8",
+   "beteckning": "UFöU1",
    "punkt": 2,
-   "rubrik": "Förutsättningar för operativt militärt samarbete",
-   "reason": "no_nej_side",
-   "n_motions": 0,
-   "yrkanden": []
-  },
-  {
-   "votering_id": "BDB946B2-CE43-4713-B018-C38FE9A8917E",
-   "beteckning": "SfU30",
-   "punkt": 7,
-   "rubrik": "Rättssäkerhet m.m.",
-   "reason": "no_nej_side",
-   "n_motions": 0,
-   "yrkanden": []
-  },
-  {
-   "votering_id": "2521C645-A279-47BB-8BAF-AC54814522B5",
-   "beteckning": "SfU31",
-   "punkt": 1,
-   "rubrik": "Regeringens lagförslag i de delar som avser vilandeförklaring",
-   "reason": "no_nej_side",
-   "n_motions": 0,
-   "yrkanden": []
-  },
-  {
-   "votering_id": "DF74014B-4513-4AB1-9763-5C5655AE0440",
-   "beteckning": "SfU32",
-   "punkt": 1,
-   "rubrik": "Avslag på propositionen",
-   "reason": "no_nej_side",
-   "n_motions": 0,
-   "yrkanden": []
-  },
-  {
-   "votering_id": "495BC96A-BE4C-4032-A988-A346D9783BF9",
-   "beteckning": "UFöU3",
-   "punkt": 1,
-   "rubrik": "Svenskt bidrag till Natos framskjutna närvaro i Finland",
+   "rubrik": "Överlåtelse av vissa förvaltningsuppgifter till Nato inom ramen för Natos framskjutna närvaro i Finland",
    "reason": "no_nej_side",
    "n_motions": 0,
    "yrkanden": []

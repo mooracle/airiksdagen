@@ -5,13 +5,20 @@
 //
 //   Workflow({ scriptPath: "scripts/grouped_batch_workflow.js",
 //              args: { manifestPath: "<abs path to batch-NNN.json>",
-//                      model: "claude-opus-5", effort: "high" } })
+//                      model: "<the term's model>", effort: "high" } })
 //
-// p6 (full-v4) REQUIRES an explicit model — see the guard below. The measured
-// operating point is claude-opus-5 / high / chunk 10 / 3-4 citations, at
-// ~$0.105 per decision; see docs/grouping-cost-quality-study.md and
-// docs/orchestration-full-v4.md. p4/p5 keep their historical defaults so the
-// already-published runs stay reproducible.
+// `aidag agent-prepare` prints this line with the model and effort filled in.
+// Each term is read by ONE model, registered in pipeline/aidag/terms.py:
+// 2022–2026 (full-v4) by claude-opus-5, 2026–2030 (term2026-v1) by
+// claude-opus-5-5. The manifest carries its term's model and this script
+// refuses to run it on another — see the guard below.
+//
+// p6 REQUIRES an explicit model. The operating point measured for full-v4 is
+// claude-opus-5 / high / chunk 10 / 3-4 citations, at ~$0.105 per decision; see
+// docs/grouping-cost-quality-study.md and docs/orchestration-full-v4.md. Effort
+// and chunk are carried over to claude-opus-5-5 as they stand, not measured
+// again on it. p4/p5 keep their historical defaults so the already-published
+// runs stay reproducible.
 //
 // Manifest items must be kind 'simgroup' (aidag agent-prepare --group N, or
 // --group 0 for size-driven packing). The citable-document set comes from the
@@ -79,6 +86,9 @@ const MANIFEST_SCHEMA = {
   properties: {
     run_id: { type: 'string' },
     prompt_version: { type: 'string' },
+    // the model the run's term registers; absent on a manifest written before
+    // the registry carried one, and for a run no term registers
+    model: { type: 'string' },
     n_sims: { type: 'number' },
     cases_dir: { type: 'string' },
     groups_dir: { type: 'string' },
@@ -124,7 +134,8 @@ if (!args || typeof args.manifestPath !== 'string' || !args.manifestPath.include
 // A tier alias ('opus') resolves to whatever the SESSION's Opus is and is not
 // stable across sessions — the arms metered as "Opus 4.8" in the grouping study
 // were run with 'opus' when that was the session model. Pin an explicit id
-// ('claude-opus-5') for anything whose cost or stances must stay comparable.
+// (the one the run's term registers) for anything whose cost or stances must
+// stay comparable.
 const MODEL = args.model || 'sonnet'
 if (!['sonnet', 'opus', 'haiku'].includes(MODEL) && !MODEL.startsWith('claude-')) {
   throw new Error(`grouped_batch_workflow: unknown model ${JSON.stringify(MODEL)}`)
@@ -141,12 +152,15 @@ phase('Load')
 const manifest = await agent(
   `Read the JSON file ${args.manifestPath} and return a SUMMARY of it as structured output.\n\n`
   + `Copy these top-level fields exactly as they appear: run_id, prompt_version, n_sims, `
-  + `cases_dir, groups_dir, system_dir, out_dir.\n\n`
+  + `cases_dir, groups_dir, system_dir, out_dir. If the file has a top-level "model" field, `
+  + `copy it exactly too; if it has none, leave "model" out — never fill one in.\n\n`
   + `For "items", return one entry per element of the file's items array, in the SAME ORDER, `
   + `each {"kind","party","sys","gf","n"} where n is the LENGTH of that item's `
   + `"cids" array (a number — do NOT copy the cids themselves).\n\n`
   + `Do not omit, reorder or invent items. Do not include the cid strings anywhere in your output.`,
-  { label: 'load-manifest', model: 'sonnet', schema: MANIFEST_SCHEMA },
+  // `args.loaderModel` moves the loader too; left out it stays on Sonnet, as it
+  // was for full-v4. For 2026–2030 every agent runs on the term's model.
+  { label: 'load-manifest', model: args.loaderModel ?? 'sonnet', schema: MANIFEST_SCHEMA },
 )
 if (!manifest) {
   throw new Error('manifest loader agent returned null (agent error) — nothing was run; relaunch the workflow')
@@ -211,7 +225,15 @@ const CITABLE = DOCS_BY_VERSION[promptVersion]
 // at analysis time, so refuse to infer it. p4/p5 keep their historical default.
 if (IS_P6 && !args.model) {
   throw new Error('grouped_batch_workflow: p6 requires an explicit model '
-    + '(e.g. model: "claude-opus-5", effort: "high") — refusing to fall back to sonnet')
+    + '(the one `aidag agent-prepare` printed, with effort: "high") — refusing to fall back to sonnet')
+}
+// One model reads a term. With two terms on two models, the wrong one is now a
+// valid id that was right for the other term — so the manifest says which, and a
+// launch on any other stops here, before one agent has run.
+if (manifest.model && manifest.model !== MODEL) {
+  throw new Error(`grouped_batch_workflow: run ${manifest.run_id} is read by ${manifest.model} `
+    + `(pipeline/aidag/terms.py), not ${MODEL} — nothing was run. Launch it with `
+    + `model: "${manifest.model}".`)
 }
 log(`batch loaded: ${groups.length} groups (${totalCases} decisions) `
   + `(run ${manifest.run_id}, prompt ${promptVersion}, `

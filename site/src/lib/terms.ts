@@ -48,6 +48,10 @@ export interface Term {
   seats: Record<string, number>;
   manifesto_year: number;
   run_id: string | null;
+  /** the language model that reads this term's votes against the plans — one
+   *  model per term, a pinned id; null until the term has a run */
+  model: string | null;
+  effort: string | null;
   status: 'closed' | 'open';
   /** for an open term: the day its facts were last checked */
   as_of: string | null;

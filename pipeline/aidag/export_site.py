@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter
 
 import polars as pl
 
@@ -199,6 +200,27 @@ def export_blocks_and_anchors(run_id: str | None, case_titles: dict[str, list[st
         for src in sorted(BLOCKS_DIR.glob("*.json")):
             shutil.copy(src, blocks_out / src.name)
 
+    from aidag import terms
+
+    standing_run = _standing_anchor_run(corpus_out)
+    if (
+        run_id is not None
+        and standing_run is not None
+        and terms.term_of_run(standing_run).id != terms.term_of_run(run_id).id
+    ):
+        # The site holds ONE citation index, and it is another term's. Writing
+        # this run's over it would take every citation panel of that term off
+        # the document pages; writing the two into one file would count the
+        # votes of two Riksdags on one line. Neither: the standing index stays,
+        # and the document pages say whose votes they count.
+        _check_standing_anchors_survive(moved, corpus_out)
+        sync_blocks()
+        print(
+            f"  anchors: the citation index on the site is {standing_run}'s "
+            f"(term {terms.term_of_run(standing_run).id}) and stays. The document pages do not "
+            f"index the citations of {run_id} (term {terms.term_of_run(run_id).id}) yet."
+        )
+        return 0
     if run_id is None:
         # `export-site` with no --run-id exports the cases without decisions
         # (cli.py). There is no run to index, so there is nothing to say about
@@ -604,9 +626,68 @@ def export_decision_docs(dok_ids=None) -> int | None:
     return len(docs)
 
 
+def write_uncompared(index: list[dict]) -> dict[str, str]:
+    """`index/uncompared.json`: votering_id -> why the vote has no plan-vs-vote
+    comparison and never will, for the votes on the site that have none.
+
+    A vote with no analysis is one of two things, and the page has to say which.
+    In a sitting term it is usually *not yet*: the plans are compared a closed
+    month at a time. But five votes cannot be compared at all — three bundles of
+    motions pointing in different directions, and two votes held only because the
+    decision needs a qualified majority, with no counter-proposal to take a stance
+    on. The vote page said "not made for this vote yet" on all of them, including
+    three in a term that is closed.
+
+    The reasons are `casemeta.undecidable_report`'s, read from the committed
+    evidence file (`undecidable-report --write`); nothing is fetched here. Only a
+    vote that has no decision is listed, so an entry that has gone stale — a case
+    that extraction has since recovered a counter-proposal for, and that was then
+    decided — cannot mark an analysed vote as uncomparable. A list, not a rate:
+    it covers every term and is rewritten whole.
+    """
+    path = RESULTS_DIR / "casemeta" / "p6-undecidable.json"
+    out_path = SITE_DATA_DIR / "index" / "uncompared.json"
+    if not path.exists():
+        print(f"  {path} absent — index/uncompared.json left as it is")
+        return {}
+    without = {r["id"] for r in index if not r.get("hasAi")}
+    reasons = {
+        c["votering_id"]: c["reason"]
+        for c in json.loads(path.read_text())["cases"]
+        if c["votering_id"] in without
+    }
+    out_path.write_text(json.dumps(dict(sorted(reasons.items())), ensure_ascii=False, indent=1) + "\n")
+    return reasons
+
+
 def run(run_id: str | None = None) -> None:
-    cases = pl.read_parquet(PROCESSED_DIR / "cases.parquet")
-    positions = pl.read_parquet(PROCESSED_DIR / "party_positions.parquet")
+    """Publish ONE term — the run's — beside whatever terms the site already holds.
+
+    `cases.parquet` holds every term. This writes the case files, the index rows
+    and the aggregates of the run's own term and leaves every other term's as
+    they stand: the case files of another term are not opened, its rows in the
+    index are carried over as read, and its `aggregates/<term>/` is not entered.
+    Every rate written here is computed over this term's votes alone.
+
+    What is shared is rewritten whole, because it is a list and not a rate: the
+    index, the two CSV downloads, `meta.json`, `index/decisions.json`.
+    """
+    from aidag import terms
+
+    term = terms.term_of_run(run_id)
+    all_cases = pl.read_parquet(PROCESSED_DIR / "cases.parquet")
+    registered = {rm for t in terms.TERMS for rm in t.riksmoten}
+    unregistered = sorted(set(all_cases["rm"].unique().to_list()) - registered)
+    if unregistered:
+        raise SystemExit(
+            f"export-site: cases.parquet holds riksmöten no term registers ({', '.join(unregistered)}). "
+            "A vote belongs to a term by its riksmöte — add the term to aidag/terms.py first."
+        )
+    cases = all_cases.filter(pl.col("rm").is_in(term.riksmoten))
+    if cases.is_empty():
+        raise SystemExit(f"export-site: cases.parquet holds no vote of term {term.id}")
+    all_positions = pl.read_parquet(PROCESSED_DIR / "party_positions.parquet")
+    positions = all_positions.filter(pl.col("votering_id").is_in(cases["votering_id"].to_list()))
     # Independents (`parti` == '-') are kept. They are seated members whose
     # votes decide divisions, and filtering them here is what made every
     # downstream total an eight-party subtotal — see analytics._chamber_totals.
@@ -614,6 +695,7 @@ def run(run_id: str | None = None) -> None:
     # only the per-seat array and the chamber totals gain the extra members.
     votes = (
         pl.read_parquet(PROCESSED_DIR / "votes.parquet")
+        .filter(pl.col("rm").is_in(term.riksmoten))
         .filter(pl.col("avser") == "sakfrågan", pl.col("votering") == "huvud")
         .with_columns(pl.col("parti").str.to_uppercase())
         .filter(pl.col("parti").is_in([*PARTIES, NO_PARTY]))
@@ -631,30 +713,45 @@ def run(run_id: str | None = None) -> None:
 
     reservations_by_key = load_reservations()  # keyed 'votering_id:alt_id'
 
-    # One export publishes one term. Every aggregate written below is computed
-    # over the cases exported here, so a cases.parquet holding two terms would
-    # pool them into one pairs matrix, one gap rate, one flip count — the thing
-    # the term registry exists to prevent. Refuse rather than publish that.
-    from aidag import terms
-
-    term = terms.term_of_run(run_id)
-    foreign = sorted({rm for rm in cases["rm"].unique().to_list() if rm not in term.riksmoten})
-    if foreign:
-        raise SystemExit(
-            f"export-site: cases.parquet holds riksmöten outside term {term.id} ({', '.join(foreign)}). "
-            "This export is single-term; see docs/plans/multiterm-ui.md."
-        )
-
     cases_dir = SITE_DATA_DIR / "cases"
-    if cases_dir.exists():
-        shutil.rmtree(cases_dir)
-    cases_dir.mkdir(parents=True)
+    cases_dir.mkdir(parents=True, exist_ok=True)
     (SITE_DATA_DIR / "index").mkdir(parents=True, exist_ok=True)
     agg_dir = SITE_DATA_DIR / "aggregates" / term.id
     agg_dir.mkdir(parents=True, exist_ok=True)
 
+    # The other terms' rows, carried over as they stand. Settled before anything
+    # is written: this export used to empty `cases/` and so could not leave a
+    # stray behind; now it has to know that the directory and the index agree.
+    index_path = SITE_DATA_DIR / "index" / "cases-index.json"
+    standing = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else []
+    kept = [r for r in standing if r["rm"] not in term.riksmoten]
+    replaced = {r["id"] for r in standing if r["rm"] in term.riksmoten}
+    ours = set(cases["votering_id"].to_list())
+    on_disk = {f.stem for f in cases_dir.glob("*.json")}
+    strays = sorted(on_disk - {r["id"] for r in standing} - ours)
+    lost = sorted({r["id"] for r in kept} - on_disk)
+    if strays or lost:
+        raise SystemExit(
+            "export-site: site/src/data/cases/ and index/cases-index.json disagree — "
+            f"{len(strays)} case files no index row names ({', '.join(strays[:3])}), "
+            f"{len(lost)} rows of another term with no case file ({', '.join(lost[:3])}). "
+            "Nothing was written; restore both from git, or export the other term first."
+        )
+    # a vote that has left the term (a re-built cases.parquet) loses its file
+    for vid in replaced - ours:
+        (cases_dir / f"{vid}.json").unlink()
+
+    # The eight parties in one fixed order, whatever order the table came in.
+    # `party_positions.parquet` is rebuilt whenever the sitting term's votes are
+    # fetched and its row order is not part of what it promises: read as it came,
+    # every re-export wrote the same eight entries in another order and every
+    # case file showed as changed. The closed term's committed files still carry
+    # the order of the build they were exported from; the day that term is
+    # exported again they are rewritten in this one, once, with nothing changed
+    # but the order.
+    party_order = {p: i for i, p in enumerate(PARTIES)}
     pos_by_case: dict[str, dict] = {}
-    for r in positions.iter_rows(named=True):
+    for r in sorted(positions.iter_rows(named=True), key=lambda r: party_order.get(r["parti"], 99)):
         pos_by_case.setdefault(r["votering_id"], {})[r["parti"]] = {
             "position": r["position"],
             "n_ja": r["n_ja"],
@@ -813,14 +910,21 @@ def run(run_id: str | None = None) -> None:
             "flip": flip,
         })
 
+    # this term's rows beside the others', oldest first as before
+    term_index = index
+    index = sorted(kept + term_index, key=lambda r: (r["datum"], r["id"]))
     index_json = json.dumps(index, ensure_ascii=False)
-    (SITE_DATA_DIR / "index" / "cases-index.json").write_text(index_json)
+    index_path.write_text(index_json)
     # Published as open data too (linked from /om/). The vote browser no longer
     # fetches this file — it reads the per-term /data/votes/<term>.<lang>.json the
     # site builds from it — but the URL is public and stays.
     public_data = SITE_DATA_DIR.parents[1] / "public" / "data"
     public_data.mkdir(parents=True, exist_ok=True)
     (public_data / "cases-index.json").write_text(index_json)
+    uncompared = write_uncompared(index)
+    if uncompared:
+        print(f"  {len(uncompared)} votes on the site cannot be compared with a plan: "
+              + ", ".join(f"{n} {r}" for r, n in sorted(Counter(uncompared.values()).items())))
 
     agg_src = RESULTS_DIR / "aggregates" / run_id if run_id else None
     if agg_src and agg_src.exists():
@@ -854,6 +958,10 @@ def run(run_id: str | None = None) -> None:
                     "support": value,
                     "n_polls": support["n_polls"],
                 })
+    # the months of this term only: from its election to the next one
+    later = [t.election for t in terms.TERMS if t.election > term.election]
+    until = min(later)[:7] if later else "9999-99"
+    support_rows = [r for r in support_rows if term.election[:7] <= r["month"] < until]
     (agg_dir / "party_support.json").write_text(
         json.dumps(support_rows, ensure_ascii=False)
     )
@@ -861,19 +969,25 @@ def run(run_id: str | None = None) -> None:
     # Real-vote analytics (no AI involved) + researcher downloads.
     from aidag import analytics
 
-    (agg_dir / "pairs_matrix.json").write_text(json.dumps(analytics.pairs_matrix()))
+    (agg_dir / "pairs_matrix.json").write_text(json.dumps(analytics.pairs_matrix(term)))
     (agg_dir / "gov_defeats.json").write_text(
-        json.dumps(analytics.gov_defeats(), ensure_ascii=False)
+        json.dumps(analytics.gov_defeats(term), ensure_ascii=False)
     )
-    (agg_dir / "cohesion.json").write_text(json.dumps(analytics.cohesion_series()))
+    (agg_dir / "cohesion.json").write_text(json.dumps(analytics.cohesion_series(term)))
     (agg_dir / "dissenters.json").write_text(
-        json.dumps(analytics.dissenter_league(), ensure_ascii=False)
+        json.dumps(analytics.dissenter_league(term), ensure_ascii=False)
     )
 
     # AI-side analytics — the same chamber read off the parties' own documents.
     # Skipped entirely when the run has no decisions, so an AI-less export does
     # not leave three empty files behind claiming otherwise.
-    if any(r["ai"] for r in ai_rows):
+    # A term exported before its first analysed vote had none, and may have them
+    # now or lose them again (a pruned run): the three files follow the run.
+    ai_files = ("ai_pairs_matrix.json", "by_area.json", "flips.json")
+    if not any(r["ai"] for r in ai_rows):
+        for name in ai_files:
+            (agg_dir / name).unlink(missing_ok=True)
+    else:
         (agg_dir / "ai_pairs_matrix.json").write_text(
             json.dumps(
                 aivotes.pairs_matrix([
@@ -894,8 +1008,11 @@ def run(run_id: str | None = None) -> None:
 
     downloads = SITE_DATA_DIR.parents[1] / "public" / "downloads"
     downloads.mkdir(parents=True, exist_ok=True)
-    positions.write_csv(downloads / "party_positions.csv")
-    cases.drop("alternatives", "references").write_csv(downloads / "cases.csv")
+    # every term: these are the votes themselves, each row carrying its riksmöte
+    all_positions.with_columns(
+        pl.col("parti").replace_strict(party_order, default=99, return_dtype=pl.Int32).alias("_order")
+    ).sort("votering_id", "_order").drop("_order").write_csv(downloads / "party_positions.csv")
+    all_cases.drop("alternatives", "references").write_csv(downloads / "cases.csv")
     # Open-data case-metadata export: full casemeta records (incl. at_stake, the
     # decision/ja/nej brief and the de-leaked agent view), one JSONL row per
     # exported case that has a record.
@@ -904,7 +1021,9 @@ def run(run_id: str | None = None) -> None:
             rec = metadata_by_vid.get(row["id"])
             if rec:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    if run_id:
+    # only for a run that has decided something: a term exported before its
+    # first analysed vote would otherwise publish an empty archive under its name
+    if run_id and decisions:
         sim_dir = RESULTS_DIR / "simulations" / run_id
         lines = []
         for f in sorted(sim_dir.glob("*.jsonl")):
@@ -917,8 +1036,27 @@ def run(run_id: str | None = None) -> None:
 
     from aidag.metadata import policy_area_labels
 
+    # One run per term, kept by term: exporting the sitting term must not make
+    # the site forget which run stands behind the closed one. `run_id` stays the
+    # default term's, which is what a term-less page renders.
+    meta_path = SITE_DATA_DIR / "meta.json"
+    runs = json.loads(meta_path.read_text(encoding="utf-8")).get("runs", {}) if meta_path.exists() else {}
+    runs = {t.id: runs[t.id] for t in terms.TERMS if runs.get(t.id)}
+    if run_id and decisions:
+        runs[term.id] = run_id
+    else:
+        runs.pop(term.id, None)
+    if term.id == terms.DEFAULT_TERM:
+        default_run = run_id
+    else:
+        default_run = (
+            json.loads(meta_path.read_text(encoding="utf-8")).get("run_id") if meta_path.exists() else None
+        )
     meta = {
-        "run_id": run_id,
+        "run_id": default_run,
+        # term -> the run whose decisions the site shows for it; a term with
+        # votes and no analysed one yet is absent
+        "runs": runs,
         "n_cases": len(index),
         "parties": {
             code: {**info, "seats_order": HEMICYCLE_ORDER.index(code)}
@@ -943,7 +1081,10 @@ def run(run_id: str | None = None) -> None:
         },
         "attribution": RIKSDAG_ATTRIBUTION,
     }
-    (SITE_DATA_DIR / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1))
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=1))
     export_terms()
-    export_decision_docs(cases["dok_id"].unique().to_list())
-    print(f"exported {len(index)} cases to {SITE_DATA_DIR} (run_id={run_id})")
+    export_decision_docs(all_cases["dok_id"].unique().to_list())
+    print(
+        f"exported {len(term_index)} cases of term {term.id} to {SITE_DATA_DIR} (run_id={run_id}); "
+        f"the index holds {len(index)} across {len({terms.term_of_rm(r['rm']).id for r in index})} term(s)"
+    )

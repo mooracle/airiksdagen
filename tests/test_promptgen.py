@@ -273,8 +273,21 @@ class TestP6StanceIsGrounded:
             cases = pl.read_parquet(PROCESSED_DIR / "cases.parquet")
         except FileNotFoundError:
             pytest.skip("cases.parquet absent — run locally")
+        from aidag.casemeta import load_casemeta
+
+        built = load_casemeta()
         for c in cases.iter_rows(named=True):
             msg = render_user_message(c, "anonymous", "p6")
+            if c["votering_id"] not in built:
+                # A vote of the sitting term before its casemeta is built. The p6
+                # <arende> is made from that record, so there is none to render:
+                # the predicate has to say so, which is what makes `agent-prepare`
+                # hold the vote back instead of issuing the p5 block under p6.
+                # (The p5 block names a "Motförslag" of its own, so the text test
+                # below does not apply to it.)
+                assert not p6_decidable(c, "anonymous"), c["votering_id"]
+                assert msg.rstrip().endswith("enligt sina egna dokument?"), c["votering_id"]
+                continue
             assert p6_decidable(c, "anonymous") == ("Motförslag i voteringen:" in msg), (
                 c["votering_id"]
             )

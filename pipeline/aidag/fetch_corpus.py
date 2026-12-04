@@ -1,6 +1,7 @@
 """Download the party document corpus into data/corpus/ (committed to git).
 
-- 2022 valmanifest for all 8 parties: SND Vivill plain-text (Public Domain Mark).
+- The valmanifest of every registered term for all 8 parties: SND Vivill
+  (Public Domain Mark) — text and PDF renditions.
 - Tidöavtalet: PDF from liberalerna.se, converted to text with pypdf.
 - Party programmes (partiprogram/principprogram/idéprogram), pinned to the
   version standing at the 2022 election — see config.PARTY_PROGRAMS for why the
@@ -30,6 +31,7 @@ from aidag.config import (
     PARTY_CODES,
     PARTY_PROGRAMS,
     PDF_DIR,
+    RENDITION_DIR,
     SND_TXT_URL,
 )
 
@@ -117,7 +119,7 @@ def fetch_manifesto(client: httpx.Client, code: str, force: bool) -> None:
     if path.exists() and not force:
         print(f"  {path.name}: exists, skipping")
         return
-    url = SND_TXT_URL.format(code=code.lower())
+    url = SND_TXT_URL.format(code=code.lower(), year=2022)
     r = client.get(url)
     r.raise_for_status()
     text = r.text.strip()
@@ -127,8 +129,8 @@ def fetch_manifesto(client: httpx.Client, code: str, force: bool) -> None:
     print(f"  {path.name}: {len(text)} chars")
 
 
-def fetch_manifesto_pdf(client: httpx.Client, code: str, force: bool) -> None:
-    """Archive SND's PDF rendition of a 2022 manifesto.
+def fetch_manifesto_pdf(client: httpx.Client, code: str, force: bool, year: int = 2022) -> None:
+    """Archive SND's PDF rendition of a manifesto.
 
     Caching only — the .txt beside it keeps coming from SND's /txt endpoint. The
     manifestos are the 8 documents where structured extraction changes *source
@@ -137,7 +139,34 @@ def fetch_manifesto_pdf(client: httpx.Client, code: str, force: bool) -> None:
     effect of filling this cache.
     """
     code = code.lower()
-    _fetch_pdf(client, f"valmanifest-2022-{code}", MANIFESTO_PDF_URL.format(code=code), force)
+    _fetch_pdf(
+        client, f"valmanifest-{year}-{code}", MANIFESTO_PDF_URL.format(code=code, year=year), force
+    )
+
+
+def fetch_manifesto_rendition(client: httpx.Client, code: str, year: int, force: bool) -> None:
+    """SND's text rendition of a manifesto, kept beside the corpus as a yardstick.
+
+    For a manifesto first extracted after p6 the served text comes from the PDF
+    (`extract-corpus`), never from here. This file is what that extraction is
+    held against — a /pdf endpoint serving a shorter document than /txt is a
+    source problem — and what the blocks are built from where a PDF has no text
+    layer. Pinned once blocks exist, for the reason `_fetch_pdf` pins the PDF:
+    the yardstick and the thing measured must be the same edition.
+    """
+    path = RENDITION_DIR / manifesto_filename(code, year)
+    if path.exists() and (not force or is_derived_from_blocks(path.stem)):
+        print(f"  rendition/{path.name}: exists, skipping")
+        return
+    url = SND_TXT_URL.format(code=code.lower(), year=year)
+    r = client.get(url)
+    r.raise_for_status()
+    text = r.text.strip()
+    if len(text) < 2000:
+        raise ValueError(f"{code}: suspiciously short manifesto ({len(text)} chars) from {url}")
+    RENDITION_DIR.mkdir(parents=True, exist_ok=True)
+    path.write_text(text + "\n", encoding="utf-8")
+    print(f"  rendition/{path.name}: {len(text)} chars")
 
 
 def pdf_to_text(pdf_bytes: bytes) -> str:
@@ -213,8 +242,8 @@ def fetch_tido(client: httpx.Client, force: bool) -> None:
     print(f"  {txt_path.name}: {len(reader.pages)} pages, {len(text)} chars")
 
 
-def manifesto_filename(code: str) -> str:
-    return f"valmanifest-2022-{code.lower()}.txt"
+def manifesto_filename(code: str, year: int = 2022) -> str:
+    return f"valmanifest-{year}-{code.lower()}.txt"
 
 
 def program_filename(code: str, version: dict) -> str:
@@ -307,9 +336,16 @@ def run(force: bool = False) -> None:
     CORPUS_DIR.mkdir(parents=True, exist_ok=True)
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     with httpx.Client(timeout=180, follow_redirects=True, headers=HEADERS) as client:
-        for code in PARTY_CODES:
-            fetch_manifesto(client, code, force)
-            fetch_manifesto_pdf(client, code, force)
+        from aidag import terms
+
+        for year in terms.manifesto_years():
+            for code in PARTY_CODES:
+                if year == 2022:
+                    # the p4 corpus was built from the text rendition itself
+                    fetch_manifesto(client, code, force)
+                else:
+                    fetch_manifesto_rendition(client, code, year, force)
+                fetch_manifesto_pdf(client, code, force, year)
         fetch_tido(client, force)
         fetch_programs(client, force)
         fetch_budgets(client, force)

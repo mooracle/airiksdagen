@@ -1,10 +1,11 @@
 ---
 import Base from '../layouts/Base.astro';
-import ConfidenceMeter from '../components/ConfidenceMeter.astro';
 import Hemicycle from '../components/Hemicycle.astro';
 import PartyBadge from '../components/PartyBadge.astro';
+import PartyPlanList from '../components/PartyPlanList.astro';
 import VoteBar from '../components/VoteBar.astro';
-import { getMeta, citationDocSlug, quoteFragment, type CaseData } from '../lib/data';
+import VoteEffects from '../components/VoteEffects.astro';
+import { getMeta, getEffects, citationDocSlug, type CaseData } from '../lib/data';
 import { governmentAt, isCaretaker, termLabel, termOfRm } from '../lib/terms';
 import { getDecision, getVote } from '../lib/votes';
 import { topicSlug } from '../lib/topics';
@@ -14,6 +15,7 @@ import { useTranslations, localePath, metaDescription, type Lang } from '../i18n
 interface Props { lang: Lang; caseData: CaseData }
 const { lang, caseData: c } = Astro.props;
 const t = useTranslations(lang);
+const sv = lang === 'sv';
 const meta = getMeta();
 
 const voteLabels: Record<string, string> = {
@@ -74,6 +76,18 @@ const nejItems = (cmeta?.nej ?? [])
   })
   .filter((n: { text: string | null }) => n.text);
 const hasBrief = Boolean(decisionText || jaText || nejItems.length);
+// "Before the vote / Yes means / No means" — present only for the votes the
+// effects layer has reached. Where it is, one card replaces the question, the
+// two summaries and "what do the votes mean here?"; where it is not, the page
+// reads as it did before.
+const fx = getEffects()[c.votering_id] ?? null;
+const fxAlts = Object.fromEntries(
+  [...altById].map(([id, a]) => [id, { label: a.shownText, partier: a.source_partier ?? [] }]),
+);
+const fxReasons = {
+  ja: jaText,
+  nej: Object.fromEntries(nejItems.map((n: { alt_id: string; text: string | null }) => [n.alt_id, n.text ?? ''])),
+};
 // Meta description: prefer the contested axis, then why-it-matters, then the
 // subject — the utsknotis blurb is the last resort because it describes the
 // whole betänkande rather than this vote, and repeats across bundled cases.
@@ -85,7 +99,6 @@ const metaDesc = metaDescription([decisionText, atStake, subject, sammanfattning
 // rm is part of the ref because committee codes recur every riksmöte (FiU26
 // exists in several years), so beteckning+punkt alone still collided.
 const pageTitle = `${subject || rubrik} · ${c.rm}:${c.beteckning} p.${c.punkt}`;
-const aiEn = (code: string) => (lang === 'en' ? c.ai[code]?.en ?? null : null);
 
 // Where this vote sits: its term (by riksmöte), the decision it is one point
 // of, the chamber's result in figures, and the government of that day — the
@@ -99,9 +112,10 @@ const sibAt = siblings.findIndex((v) => v.id === c.votering_id);
 const prevVote = sibAt > 0 ? siblings[sibAt - 1] : null;
 const nextVote = sibAt >= 0 && sibAt < siblings.length - 1 ? siblings[sibAt + 1] : null;
 const gov = governmentAt(c.datum);
-const govLine = lang === 'sv'
-  ? `Regering vid voteringen: ${gov.name} (${joinList(lang, gov.coalition)})${gov.support.length ? `, med stöd av ${joinList(lang, gov.support)}` : ''}${isCaretaker(c.datum) ? ' — övergångsregering' : ''}.`
-  : `Government at the time: ${gov.name} (${joinList(lang, gov.coalition)})${gov.support.length ? `, supported by ${joinList(lang, gov.support)}` : ''}${isCaretaker(c.datum) ? ' — as a caretaker government' : ''}.`;
+// Label and value apart: the result card sets them as one of its facts.
+const govValue = sv
+  ? `${gov.name} (${joinList(lang, gov.coalition)})${gov.support.length ? `, med stöd av ${joinList(lang, gov.support)}` : ''}${isCaretaker(c.datum) ? ' — övergångsregering' : ''}`
+  : `${gov.name} (${joinList(lang, gov.coalition)})${gov.support.length ? `, supported by ${joinList(lang, gov.support)}` : ''}${isCaretaker(c.datum) ? ' — as a caretaker government' : ''}`;
 const outcomeText = row
   ? (row.outcome === 'Ja' ? t('embed.adopted').replace('{a}', String(row.ja)).replace('{b}', String(row.nej))
     : row.outcome === 'Nej' ? t('embed.rejected').replace('{a}', String(row.nej)).replace('{b}', String(row.ja))
@@ -118,13 +132,6 @@ const docLabel: Record<string, string> = {
 };
 
 const docsBase = localePath(lang, '/dokument/');
-
-function citationHref(party: string, document: string, quote: string): string | null {
-  if (!quote?.trim()) return null;  // unverifiable quotes are blanked — no text fragment to deep-link
-  const slug = citationDocSlug(party, document, c.datum, c.rm);
-  if (!slug) return null;
-  return `${docsBase}${slug}/#:~:text=${quoteFragment(quote)}`;
-}
 
 // The division re-run with every explicit-tier divergence moved onto the plan's
 // side. Absent when no party qualifies; see pipeline/aidag/aivotes.py.
@@ -250,90 +257,135 @@ const caseJsonLd = {
     <p class="muted mtnote">{c.en ? t('case.mtNote') : t('case.notTranslated')}</p>
   )}
 
-  {/* The result in figures, and where this vote belongs. The chamber drawing
-      below shows the split; nothing on the page used to SAY it. */}
-  {row && (
-    <div class="card ctx">
-      <p class="ctx-out" data-out={row.outcome ?? 'tie'}>{outcomeText}</p>
-      <VoteBar lang={lang} ja={row.ja} nej={row.nej} avstar={row.avstar} franvarande={row.franvarande} />
-      {decision && (
-        <p class="ctx-dec">
-          <span class="muted">{t('decision.partOf')}:</span>{' '}
-          <a href={localePath(lang, `/beslut/${decision.dok_id}/`)}>{decision.title[lang] || decision.title.sv}</a>
-          <span class="muted"> · {count(lang, siblings.length, 'vote')}</span>
-        </p>
-      )}
-      {(prevVote || nextVote) && (
-        <p class="ctx-sib">
-          {prevVote && <a href={localePath(lang, `/fall/${prevVote.id}/`)} rel="prev">← p.{prevVote.punkt} {prevVote.title[lang] || prevVote.title.sv}</a>}
-          {nextVote && <a href={localePath(lang, `/fall/${nextVote.id}/`)} rel="next">p.{nextVote.punkt} {nextVote.title[lang] || nextVote.title.sv} →</a>}
-        </p>
-      )}
-      <p class="muted ctx-gov">{govLine}</p>
-    </div>
-  )}
 
-  {/* The brief and the chamber side by side. The chamber is the real vote — context
-      for the comparison further down, not the subject of the page — and at full
-      column width it ran ~650px tall and pushed the plan-vs-vote table two screens
-      down while the brief left the right half of the page empty. */}
-  <div class={hasBrief ? 'overview two' : 'overview'}>
-  {hasBrief && (
+  {/* What the vote decides on the left; how the chamber voted on the right.
+      The result used to be a card of its own above both, 800px wide with the
+      right half of the page empty beside it and again under the chamber. The
+      figures and the seats describe the same division, so they share one card,
+      and the explanation starts directly under the title. On a phone the order
+      is the reading order: what was decided, how the vote went, the parties. */}
+  <div class={hasBrief || (fx && row) ? 'overview two' : 'overview'}>
+  {fx && row && (
+    <VoteEffects
+      lang={lang} fx={fx} outcome={row.outcome}
+      voteLabels={voteLabels} alts={fxAlts} reasons={fxReasons}
+      abstain={c.compact ? (sv ? c.compact.avstar_sv : c.compact.avstar_en) : null}
+      reportUrl={c.fulltext_url ?? null}
+    />
+  )}
+  {!(fx && row) && hasBrief && (
     <section class="brief">
       <h2>{t('case.brief')}</h2>
       {decisionText && <p class="brief-decision">{decisionText}</p>}
-      {jaText && (
+      {/* Each side is headed by what a vote for it means here, and gives its
+          reasons under that. The meaning used to be a card of its own beside
+          the chamber ("What do the votes mean here?"), so the two sides were
+          introduced twice, once by a generic label and once by this sentence. */}
+      {(jaText || c.compact) && (
         <div class="card brief-side" data-side="Ja">
-          <p class="brief-head"><span class="votechip" data-v="Ja">{voteLabels.Ja}</span> {t('case.briefJa')}</p>
-          <p class="brief-body">{jaText}</p>
+          <p class="brief-head">
+            <span class="votechip" data-v="Ja">{voteLabels.Ja}</span>
+            {c.compact ? (sv ? c.compact.ja_sv : c.compact.ja_en) : t('case.briefJa')}
+          </p>
+          {jaText && <p class="brief-body">{jaText}</p>}
         </div>
       )}
-      {nejItems.length > 0 && (
+      {(nejItems.length > 0 || c.compact) && (
         <div class="card brief-side" data-side="Nej">
-          <p class="brief-head"><span class="votechip" data-v="Nej">{voteLabels.Nej}</span> {t('case.briefNej')}</p>
+          <p class="brief-head">
+            <span class="votechip" data-v="Nej">{voteLabels.Nej}</span>
+            {c.compact ? (sv ? c.compact.nej_sv : c.compact.nej_en) : t('case.briefNej')}
+          </p>
           {nejItems.map((n) => (
             <div class="brief-alt">
-              <p class="brief-altlabel">
-                {n.label}
-                {n.partier.length > 0 && <span class="muted"> ({n.partier.join(', ')})</span>}
-              </p>
+              {/* With one counter-proposal the head has just named it and the
+                  parties behind it; the label is for telling several apart. */}
+              {!(c.compact && nejItems.length === 1) && (
+                <p class="brief-altlabel">
+                  {n.label}
+                  {n.partier.length > 0 && <span class="muted"> ({n.partier.join(', ')})</span>}
+                </p>
+              )}
               <p class="brief-body">{n.text}</p>
             </div>
           ))}
         </div>
       )}
+      {c.compact && (
+        <p class="brief-abstain">
+          <span class="votechip" data-v="Avstår">{voteLabels['Avstår']}</span> {sv ? c.compact.avstar_sv : c.compact.avstar_en}
+        </p>
+      )}
       <p class="muted briefnote">{t('case.briefNote')}</p>
     </section>
   )}
 
-  <div class="chambercol">
-  {/* The chamber is the real vote and nothing else. The AI comparison lives in
-      the table below, which already carries confidence and tier; a badge row
-      under the chamber was a third copy of it that read as a legend. */}
-  <Hemicycle
-    seats={c.seats}
-    parties={meta.parties}
-    actual={c.actual}
-    voteLabels={voteLabels}
+  <aside class="resultcol">
+    <h2>{sv ? 'Så röstade riksdagen' : 'How the Riksdag voted'}</h2>
+    <div class="card ctx">
+      {row && (
+        <>
+          <p class="ctx-out" data-out={row.outcome ?? 'tie'}>{outcomeText}</p>
+          <VoteBar lang={lang} ja={row.ja} nej={row.nej} avstar={row.avstar} franvarande={row.franvarande} />
+        </>
+      )}
+      {/* The chamber is the real vote and nothing else; the comparison with each
+          party's plan is the list below. The vote bar above it is its colour
+          key, and carries the counts the key never did. */}
+      <Hemicycle seats={c.seats} parties={meta.parties} actual={c.actual} voteLabels={voteLabels} legend={!row} />
+      {/* Where the vote belongs, as labelled facts: three sentences in three
+          type sizes did not read as a list of the same kind of thing. */}
+      <dl class="ctx-facts">
+        {decision && (
+          <div>
+            <dt>{t('decision.partOf')}</dt>
+            <dd>
+              <a class="ctx-main" href={localePath(lang, `/beslut/${decision.dok_id}/`)}>{decision.title[lang] || decision.title.sv}</a>
+              <span class="muted"> · {count(lang, siblings.length, 'vote')}</span>
+            </dd>
+          </div>
+        )}
+        {prevVote && (
+          <div>
+            <dt>{sv ? 'Föregående votering' : 'Previous vote'}</dt>
+            <dd><a href={localePath(lang, `/fall/${prevVote.id}/`)} rel="prev">p.{prevVote.punkt} {prevVote.title[lang] || prevVote.title.sv}</a></dd>
+          </div>
+        )}
+        {nextVote && (
+          <div>
+            <dt>{sv ? 'Nästa votering' : 'Next vote'}</dt>
+            <dd><a href={localePath(lang, `/fall/${nextVote.id}/`)} rel="next">p.{nextVote.punkt} {nextVote.title[lang] || nextVote.title.sv}</a></dd>
+          </div>
+        )}
+        <div>
+          <dt>{sv ? 'Regering vid voteringen' : 'Government at the time'}</dt>
+          <dd>{govValue}</dd>
+        </div>
+      </dl>
+    </div>
+
+    {/* Only on a vote with neither the effects card nor a brief: both say what
+        each colour means in their own rows. */}
+    {c.compact && !(fx && row) && !hasBrief && (
+      <div class="card meanings">
+        <h3>{t('case.meanings')}</h3>
+        <p><span class="votechip" data-v="Ja">{voteLabels.Ja}</span> {sv ? c.compact.ja_sv : c.compact.ja_en}</p>
+        <p><span class="votechip" data-v="Nej">{voteLabels.Nej}</span> {sv ? c.compact.nej_sv : c.compact.nej_en}</p>
+        <p><span class="votechip" data-v="Avstår">{voteLabels['Avstår']}</span> {sv ? c.compact.avstar_sv : c.compact.avstar_en}</p>
+      </div>
+    )}
+  </aside>
+  </div>
+
+  {/* One list where there were two: the six-column table and, 1,400px further
+      down, eight cards that repeated its rows. See PartyPlanList. */}
+  <PartyPlanList
+    lang={lang} caseData={c} partyOrder={partyOrder}
+    voteLabels={voteLabels} docLabel={docLabel} docsBase={docsBase}
   />
 
-  {/* What the colours mean in this case sits next to the chamber they colour. */}
-  {c.compact && (
-    <>
-      <h2>{t('case.meanings')}</h2>
-      <div class="card meanings">
-        <p><span class="votechip" data-v="Ja">{voteLabels.Ja}</span> {lang === 'sv' ? c.compact.ja_sv : c.compact.ja_en}</p>
-        <p><span class="votechip" data-v="Nej">{voteLabels.Nej}</span> {lang === 'sv' ? c.compact.nej_sv : c.compact.nej_en}</p>
-        <p><span class="votechip" data-v="Avstår">{voteLabels['Avstår']}</span> {lang === 'sv' ? c.compact.avstar_sv : c.compact.avstar_en}</p>
-      </div>
-    </>
-  )}
-  </div>
-  </div>
-
-
-  {/* The same division re-run with only the documented commitments moved. Sits
-      directly under the chamber it re-runs. Rendered whenever any party
+  {/* The same division re-run with only the documented commitments moved. It
+      closes the party list it is computed from. Rendered whenever any party
       qualifies, not only when the outcome changes: "these commitments were
       broken and the decision still held" is a result too, and showing it only
       on the 324 divisions that flip would make the marking look like the whole
@@ -351,6 +403,13 @@ const caseJsonLd = {
               ? t('flip.caseTied')
               : t('flip.caseHolds')}
         </strong>
+        <span class="fb-counts">
+          <span class="votechip" data-v={flip.actual.outcome}>{flip.actual.outcome ? voteLabels[flip.actual.outcome] : '–'}</span>
+          <span class="muted">{flip.actual.ja}–{flip.actual.nej}</span>
+          <span class="fb-arrow" aria-hidden="true">→</span>
+          <span class="votechip" data-v={flip.counterfactual.outcome}>{flip.counterfactual.outcome ? voteLabels[flip.counterfactual.outcome] : t('flip.tie')}</span>
+          <span class="muted">{flip.counterfactual.ja}–{flip.counterfactual.nej}</span>
+        </span>
       </p>
       <p class="fb-who">
         {t('flip.caseWho')}{' '}
@@ -361,389 +420,170 @@ const caseJsonLd = {
           </>
         ))}
       </p>
-      <p class="fb-counts">
-        <span class="votechip" data-v={flip.actual.outcome}>{flip.actual.outcome ?? '–'}</span>
-        <span class="muted"> {flip.actual.ja}–{flip.actual.nej}</span>
-        <span class="fb-arrow" aria-hidden="true">→</span>
-        <span class="votechip" data-v={flip.counterfactual.outcome}>{flip.counterfactual.outcome ?? t('flip.tie')}</span>
-        <span class="muted"> {flip.counterfactual.ja}–{flip.counterfactual.nej}</span>
-      </p>
-      <p class="muted fb-note">{t('flip.caseNote')}</p>
+      <details class="fb-how disc quiet">
+        <summary>{sv ? 'Så är det räknat' : 'How this is counted'}</summary>
+        <p class="muted">{t('flip.caseNote')}</p>
+      </details>
     </div>
   )}
-
-
-  <h2>{t('hemi.aiHead')}</h2>
-  <p class="muted aihead-note">{t('hemi.aiNote')}</p>
-  <div class="tablewrap">
-  <table class="compare tight">
-    <thead>
-      <tr>
-        <th></th>
-        <th>{t('col.plan')}</th>
-        <th>{t('col.vote')}</th>
-        <th></th>
-        <th>{t('col.conf')}</th>
-        <th>{t('col.tier')}</th>
-      </tr>
-    </thead>
-    <tbody>
-      {partyOrder.map((code) => {
-        const d = c.ai[code];
-        const a = c.actual[code];
-        const comparable = a && a.position !== 'Frånvarande';
-        const isMatch = d && comparable && d.rost === a.position;
-        return (
-          <tr id={`vote-${code}`}>
-            <td>
-              <PartyBadge code={code} parties={meta.parties} label="none" />
-              {a?.authored_reservation && (
-                <span
-                  class="authored"
-                  style={`--pc:${meta.parties[code]?.color ?? 'var(--muted)'}`}
-                  title={`${t('coalition.ownRes')} — ${t('coalition.ownResTip')}`}
-                >
-                  <svg viewBox="0 0 12 14" aria-hidden="true" focusable="false">
-                    <path d="M1.9 0.8h5L10.1 4v9.2H1.9z" fill="currentColor" opacity="0.18" />
-                    <path
-                      d="M1.9 0.8h5L10.1 4v9.2H1.9zM6.9 0.9V4h3.1"
-                      fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"
-                    />
-                    <path d="M4 7.3h4M4 9.7h4" stroke="currentColor" stroke-width="1.15" stroke-linecap="round" />
-                  </svg>
-                  <span class="srtext">{t('coalition.ownRes')}</span>
-                </span>
-              )}
-            </td>
-            {/* p6: the stance is what the agent decided and the vote chip is
-                DERIVED from it — strictly 1:1 across the whole corpus (avvisar→Ja,
-                stodjer→Nej), so spelling the stance out beside the chip restated
-                the same fact in words on every single row. The chip alone carries
-                it; the full sentence lives in the tooltip. On p4/p5 runs `hallning`
-                is null and the chip is simply the vote, exactly as before. */}
-            <td>
-              {d ? (
-                <span
-                  class="votechip"
-                  data-v={d.rost}
-                  title={d.hallning ? t(`stance.${d.hallning}` as any) : undefined}
-                >{voteLabels[d.rost]}</span>
-              ) : <span class="muted">–</span>}
-            </td>
-            <td>
-              {a ? (
-                <>
-                  <span class="votechip" data-v={a.position}>{voteLabels[a.position]}</span>
-                  <span class="counts muted" title={t('case.countsTip')}> {a.n_ja}/{a.n_nej}/{a.n_avstar}/{a.n_franvarande}</span>
-                </>
-              ) : <span class="muted">–</span>}
-            </td>
-            {/* Verdict and the override flag are glyph-only: both repeat down the
-                column, and the word added nothing the ✓/✕ did not already say.
-                Each keeps its meaning in `title` and in .srtext for screen
-                readers, which read no glyph at all otherwise. */}
-            <td class="c-verdict">
-              {d && comparable && (
-                <span
-                  class={isMatch ? 'match' : 'mismatch'}
-                  title={isMatch ? t('case.match') : t('case.mismatch')}
-                >
-                  <span aria-hidden="true">{isMatch ? '✓' : '✕'}</span>
-                  <span class="srtext">{isMatch ? t('case.match') : t('case.mismatch')}</span>
-                </span>
-              )}
-              {d?.program_override && (
-                <span class="flag" title={`${t('coalition.override')}${d.program_override === 'strict' ? '' : '*'} — ${t('coalition.overrideTip')}`}>
-                  <span aria-hidden="true">⚑{d.program_override === 'strict' ? '' : '*'}</span>
-                  <span class="srtext">{t('coalition.override')}</span>
-                </span>
-              )}
-            </td>
-            {/* Confidence as a three-dot meter: low/medium/high is ordinal, so a
-                filled-dot scale is read at a glance where the word had to be
-                actually read. It also fixes the raw English "low"/"medium"/"high"
-                that leaked onto the Swedish page — the level is now localized in
-                the tooltip and the screen-reader text. */}
-            <td class="c-conf">
-              {d?.confidence && <ConfidenceMeter lang={lang} level={d.confidence} />}
-            </td>
-            <td class="muted">
-              {d?.tier
-                ? <span class="tier" data-tier={d.tier} title={t(`tier.${d.tier}Tip` as any)}>{t(`tier.${d.tier}Short` as any)}</span>
-                : d ? t(`coverage.${d.coverage}` as any) : ''}
-            </td>
-          </tr>
-        );
-      })}
-    </tbody>
-  </table>
-  </div>
 
   {dissenters.length > 0 && (
-    <>
-      <h2>{t('case.dissenters')}</h2>
-      <div class="card">
-        <table class="compare">
-          <tbody>
-            {dissenters.map((d) => (
-              <tr>
-                <td><span class="pbadge-wrap"><PartyBadge code={d.parti} parties={meta.parties} size={18} /><strong>{d.namn}</strong></span> <span class="muted">({d.parti}, {d.valkrets})</span></td>
-                <td>
-                  <span class="votechip" data-v={d.rost}>{voteLabels[d.rost]}</span>
-                  <span class="muted"> — {t('case.dissentLine')}: </span>
-                  <span class="votechip" data-v={d.line}>{voteLabels[d.line]}</span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p class="muted" style="font-size:0.82rem;margin:0.5rem 0 0">{t('case.dissentersNote')}</p>
-      </div>
-    </>
-  )}
-
-  <h2>{t('case.committee')}</h2>
-  <div class="card">
-    <p style="white-space:pre-line; margin:0">{forslagText}</p>
-    {en && (
-      <details class="original">
-        <summary>{t('case.originalSv')}</summary>
-        <p style="white-space:pre-line">{c.forslag_text}</p>
-      </details>
-    )}
-  </div>
-  {c.notis && (
-    <div class="card">
-      <p style="margin:0"><strong>{t('case.decision')}:</strong> {notis}</p>
-    </div>
-  )}
-  {c.alternatives.filter((a) => a.alt_id !== 'utskottet').length > 0 && (
-    <>
-      <h2>{t('case.alternatives')}</h2>
-      <ul>
-        {c.alternatives.map((a, i) => ({ ...a, shownText: altTexts[i] })).filter((a) => a.alt_id !== 'utskottet').map((a) => {
-          const sub = a.substance ? (lang === 'sv' ? a.substance.sv : a.substance.en) : null;
-          return (
-            <li>
-              {sub ? <span>{sub}</span> : a.shownText}
-              {a.source_partier.length > 0 && <span class="muted"> ({a.source_partier.join(', ')})</span>}
-              {sub && <span class="muted altlabel"> — {a.shownText}</span>}
-            </li>
-          );
-        })}
-      </ul>
-    </>
-  )}
-
-  {Object.keys(c.ai).length > 0 && (
-    <>
-      <h2>{t('case.planVsReal')}</h2>
-      <p class="muted mapnote">{t('case.planVsRealIntro')}</p>
-      {/* One card per party, in hemicycle order so this reads as the same map as
-          the table above. Divergences are highlighted rather than split into
-          their own section: a party that voted WITH a well-cited plan is as much
-          a result as one that voted against it, and giving only the deviations a
-          heading framed the page around them. Every party's reasoning is the
-          same one click away; the summary line carries the comparison so the map
-          is complete unopened. */}
-      {partyOrder.filter((p) => c.ai[p]).map((code) => {
-        const d = c.ai[code];
-        const dEn = aiEn(code);
-        const a = c.actual[code];
-        const comparable = a && a.position !== 'Frånvarande';
-        const isMatch = comparable && d.rost === a.position;
-        const diverges = comparable && !isMatch;
-        // the decisive citation is the first NON-weak one; a weak (svag) broad
-        // principle is never labelled decisive (-1 if the decision has only weak)
-        const decIdx = d.citations.findIndex((x) => !x.svag);
-        // The plan documents this party's decision rests on — formerly its own
-        // table further down the page, which meant scrolling away from the
-        // reasoning to find out what the reasoning was reading. One deduped list
-        // per party, next to that party's answer.
-        const partyDocs = [...new Set(d.citations.map((cit) => cit.document))].map((doc) => ({
-          doc,
-          slug: citationDocSlug(code, doc, c.datum, c.rm),
-        }));
-        // Always-visible gist: the first sentence of the reasoning, so the
-        // collapsed card says WHY, not just what. Falls back to a clipped
-        // snippet when the text has no sentence break.
-        const full = dEn?.motivering || d.motivering || '';
-        const firstStop = full.search(/[.!?](\s|$)/);
-        const gist = firstStop > 40 ? full.slice(0, firstStop + 1) : metaDescription([full], 150);
-        return (
-          <div
-            class="card partycard"
-            data-diverges={diverges ? 'true' : undefined}
-            style={`--pc:${meta.parties[code]?.color ?? 'var(--muted)'}`}
-          >
-            <div class="pc-head">
-              <span class="pc-who">
-                <PartyBadge code={code} parties={meta.parties} size={20} />
-                <strong>{meta.parties[code]?.name ?? code}</strong>
-              </span>
-              <span class="pc-cmp">
-                <span class="votechip" data-v={d.rost} title={d.hallning ? t(`stance.${d.hallning}` as any) : undefined}>{voteLabels[d.rost]}</span>
-                <span class="pc-arrow" aria-hidden="true">→</span>
-                {a
-                  ? <span class="votechip" data-v={a.position}>{voteLabels[a.position]}</span>
-                  : <span class="muted">–</span>}
-                {comparable && (
-                  <span class={isMatch ? 'match' : 'mismatch'} title={isMatch ? t('case.match') : t('case.mismatch')}>
-                    <span aria-hidden="true">{isMatch ? '✓' : '✕'}</span>
-                    <span class="srtext">{isMatch ? t('case.match') : t('case.mismatch')}</span>
-                  </span>
-                )}
-                {d.tier && (
-                  <span class="tier" data-tier={d.tier} title={t(`tier.${d.tier}Tip` as any)}>
-                    {t(`tier.${d.tier}Short` as any)}
-                  </span>
-                )}
-              </span>
-            </div>
-            {gist && <p class="pc-gist">{gist}</p>}
-            {partyDocs.length > 0 && (
-              <p class="pc-docs">
-                <span class="muted">{t('case.docrefs')}:</span>{' '}
-                {partyDocs.map((pd, i) => (
-                  <>
-                    {i > 0 && <span class="muted"> · </span>}
-                    {pd.slug
-                      ? <a href={`${docsBase}${pd.slug}/`}>{docLabel[pd.doc] ?? pd.doc}</a>
-                      : <span class="muted">{docLabel[pd.doc] ?? pd.doc}</span>}
-                  </>
-                ))}
-              </p>
-            )}
-            <details class="pc-more">
-            <summary>{t('case.showReasoning')}</summary>
-            <p>{dEn?.motivering || d.motivering}</p>
-            {dEn?.motivering && (
-              <details class="original">
-                <summary>{t('case.originalSv')}</summary>
-                <p>{d.motivering}</p>
-              </details>
-            )}
-            {d.citations.length > 0 && (
-              <ul>
-                {d.citations.map((cit, i) => {
-                  const href = citationHref(code, cit.document, cit.quote);
-                  const citEn = dEn?.citations?.[i] ?? null;
-                  return (
-                    <li class={cit.svag ? 'weakcite' : undefined}>
-                      {(citEn?.princip || cit.princip) && <span class="chip">{citEn?.princip || cit.princip}</span>}
-                      {i === decIdx && <span class="chip" style="background:#e5efdb">{t('case.decisive')}</span>}
-                      {cit.svag && <span class="chip weak" title={t('case.weakCiteTip')}>{t('case.weakCite')}</span>}
-                      {cit.quote && <><em>»{cit.quote}«</em>{' '}</>}
-                      {href ? (
-                        <a class="muted" href={href}>({docLabel[cit.document] ?? cit.document} ↗)</a>
-                      ) : (
-                        <span class="muted">({docLabel[cit.document] ?? cit.document})</span>
-                      )}
-                      {/* Only alongside a Swedish quote. `repair-citations`
-                          BLANKS a quote it cannot verify — the whole point being
-                          that the site never shows it — but the English was
-                          translated before that pass and is still committed.
-                          Rendered on its own it puts the withdrawn text back on
-                          the page in the other language. */}
-                      {cit.quote && citEn?.quote && <span class="qtrans">“{citEn.quote}”</span>}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {d.omvarld?.paverkar && d.omvarld.faktorer.length > 0 && (
-              <p class="omvarld">
-                <strong>{t('case.omvarld')}:</strong>{' '}
-                {d.omvarld.faktorer.map((f, i) => {
-                  const fEn = dEn?.omvarld?.[i] ?? null;
-                  return <span>{i > 0 && '; '}<em>{fEn?.faktor || f.faktor}</em> — {fEn?.effekt || f.effekt}</span>;
-                })}
-              </p>
-            )}
-            {d.flags.length > 0 && <p class="muted">flags: {d.flags.join(', ')}</p>}
-            {/* Only an explicit-tier divergence supports "the party voted against
-                its own stated commitment"; anything weaker gets the honest note.
-                It lives inside the disclosure because it is the same two
-                sentences on every diverging card — printed always-visible it
-                became wallpaper and stopped being read at all. The tier chip
-                carries the short version in its tooltip. */}
-            {diverges && (
-              <p class="mm-note">
-                {d.tier && d.tier !== 'explicit'
-                  ? t('case.planVsRealNoteWeak')
-                  : t('case.planVsRealNote')}
-              </p>
-            )}
-            </details>
-          </div>
-        );
-      })}
-    </>
-  )}
-
-  <h2>{t('case.share')}</h2>
-  <div class="card sharebox">
-    <label>
-      <span>{t('case.shareLink')}</span>
-      <span class="row">
-        <input type="text" readonly value={pageAbsUrl} data-copy />
-        <button class="btn ghost" type="button" data-copybtn>{t('case.copy')}</button>
-      </span>
-    </label>
-    <label>
-      <span>{t('case.sharePartyLink')}</span>
-      <span class="row">
-        <select data-partysel>
-          {partyOrder.map((code) => <option value={code}>{meta.parties[code]?.name ?? code}</option>)}
-        </select>
-        <input type="text" readonly value={`${pageAbsUrl}#vote-${partyOrder[0]}`} data-copy data-partylink />
-        <button class="btn ghost" type="button" data-copybtn>{t('case.copy')}</button>
-      </span>
-    </label>
-    <div class="embedbox">
-      <span class="ebhead">{t('case.shareEmbed')} <a href={embedSrc} target="_blank" rel="noopener" data-embedpreview>{t('case.embedPreview')}</a></span>
-      <span class="ebopts">
-        <span role="radiogroup" aria-label={t('embed.size')}>
-          <span class="eblbl">{t('embed.size')}</span>
-          <label><input type="radio" name="emb-v" value="short" checked /> {t('embed.short')}</label>
-          <label><input type="radio" name="emb-v" value="long" /> {t('embed.long')}</label>
+    <details class="card dissent disc">
+      <summary>
+        <strong>{t('case.dissenters')}</strong>
+        <span class="muted">
+          {' · '}
+          {dissenters.length <= 3
+            ? dissenters.map((d) => `${d.namn} (${d.parti})`).join(', ')
+            : sv ? `${dissenters.length} ledamöter` : `${dissenters.length} members`}
         </span>
-        <span role="radiogroup" aria-label={t('embed.lang')}>
-          <span class="eblbl">{t('embed.lang')}</span>
-          <label><input type="radio" name="emb-l" value="sv" checked={lang === 'sv'} /> Svenska</label>
-          <label><input type="radio" name="emb-l" value="en" checked={lang === 'en'} /> English</label>
-        </span>
-      </span>
-      <span class="row">
-        <textarea readonly rows="3" data-copy data-embedsnippet>{embedSnippet}</textarea>
-        <button class="btn ghost" type="button" data-copybtn>{t('case.copy')}</button>
-      </span>
-    </div>
-  </div>
-
-  <h2>{t('case.sources')}</h2>
-  <div class="card">
-    <ul class="srclist">
-      <li><a href={c.riksdagen_url}>{t('case.sources.bet')}</a> <span class="muted">({c.rm}:{c.beteckning})</span></li>
-      <li><a href={c.fulltext_url}>{t('case.sources.fulltext')}</a> <span class="muted">({c.dok_id})</span></li>
-      <li><a href={c.votering_url}>{t('case.sources.votering')}</a></li>
-      <li><a href={c.source_url}>{t('case.sources.status')}</a></li>
-    </ul>
-    {c.references.length > 0 && (
-      <>
-        <p style="margin:0.8rem 0 0.3rem"><strong>{t('case.sources.refs')}</strong></p>
-        <ul class="srclist">
-          {c.references.map((r) => (
-            <li>
-              <a href={`https://data.riksdagen.se/dokument/${r.dok_id}.html`}>{r.label}</a>
-              {r.titel && <span class="muted"> — {r.titel}</span>}
-              {r.undertitel && <span class="muted"> {r.undertitel}</span>}
-            </li>
+      </summary>
+      <table class="compare">
+        <tbody>
+          {dissenters.map((d) => (
+            <tr>
+              <td><span class="pbadge-wrap"><PartyBadge code={d.parti} parties={meta.parties} size={18} /><strong>{d.namn}</strong></span> <span class="muted">({d.parti}, {d.valkrets})</span></td>
+              <td>
+                <span class="votechip" data-v={d.rost}>{voteLabels[d.rost]}</span>
+                <span class="muted"> — {t('case.dissentLine')}: </span>
+                <span class="votechip" data-v={d.line}>{voteLabels[d.line]}</span>
+              </td>
+            </tr>
           ))}
-        </ul>
-      </>
-    )}
-    <p class="muted" style="font-size:0.82rem;margin:0.8rem 0 0">{t('case.source')}</p>
+        </tbody>
+      </table>
+      <p class="muted dissent-note">{t('case.dissentersNote')}</p>
+    </details>
+  )}
+
+  {/* The page's own explanation comes first now, so the texts it explains fold
+      away: the committee's formal wording runs to 650px of statute titles on a
+      government bill. They open by default only on a vote that has neither the
+      effects card nor a brief, where they are all the description there is. */}
+  <div class="folds">
+  <details class="fold" open={!(fx && row) && !hasBrief}>
+    <summary>
+      <h2>{sv ? 'Den formella texten' : 'The formal wording'}</h2>
+      <span class="fold-sub">{sv
+        ? 'utskottets förslag, riksdagens beslut och motförslagen, som de står i betänkandet'
+        : "the committee's proposal, the Riksdag's decision and the counter-proposals, as the report words them"}</span>
+    </summary>
+    <div class="fold-body">
+      <h3>{t('case.committee')}</h3>
+      <div class="card">
+        <p style="white-space:pre-line; margin:0">{forslagText}</p>
+        {en && (
+          <details class="original disc quiet">
+            <summary>{t('case.originalSv')}</summary>
+            <p style="white-space:pre-line">{c.forslag_text}</p>
+          </details>
+        )}
+      </div>
+      {c.notis && (
+        <>
+          <h3>{t('case.decision')}</h3>
+          <div class="card">
+            <p style="margin:0">{notis}</p>
+          </div>
+        </>
+      )}
+      {c.alternatives.filter((a) => a.alt_id !== 'utskottet').length > 0 && (
+        <>
+          <h3>{t('case.alternatives')}</h3>
+          <ul>
+            {c.alternatives.map((a, i) => ({ ...a, shownText: altTexts[i] })).filter((a) => a.alt_id !== 'utskottet').map((a) => {
+              const sub = a.substance ? (sv ? a.substance.sv : a.substance.en) : null;
+              return (
+                <li>
+                  {sub ? <span>{sub}</span> : a.shownText}
+                  {a.source_partier.length > 0 && <span class="muted"> ({a.source_partier.join(', ')})</span>}
+                  {sub && <span class="muted altlabel"> — {a.shownText}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
+  </details>
+
+  <details class="fold">
+    <summary>
+      <h2>{t('case.share')}</h2>
+      <span class="fold-sub">{sv
+        ? 'länk till sidan, till ett partis rad, eller en ruta att bädda in'
+        : "a link to this page, to one party's row, or a widget to embed"}</span>
+    </summary>
+    <div class="fold-body">
+      <div class="card sharebox">
+        <label>
+          <span>{t('case.shareLink')}</span>
+          <span class="row">
+            <input type="text" readonly value={pageAbsUrl} data-copy />
+            <button class="btn ghost" type="button" data-copybtn>{t('case.copy')}</button>
+          </span>
+        </label>
+        <label>
+          <span>{t('case.sharePartyLink')}</span>
+          <span class="row">
+            <select data-partysel>
+              {partyOrder.map((code) => <option value={code}>{meta.parties[code]?.name ?? code}</option>)}
+            </select>
+            <input type="text" readonly value={`${pageAbsUrl}#vote-${partyOrder[0]}`} data-copy data-partylink />
+            <button class="btn ghost" type="button" data-copybtn>{t('case.copy')}</button>
+          </span>
+        </label>
+        <div class="embedbox">
+          <span class="ebhead">{t('case.shareEmbed')} <a href={embedSrc} target="_blank" rel="noopener" data-embedpreview>{t('case.embedPreview')}</a></span>
+          <span class="ebopts">
+            <span role="radiogroup" aria-label={t('embed.size')}>
+              <span class="eblbl">{t('embed.size')}</span>
+              <label><input type="radio" name="emb-v" value="short" checked /> {t('embed.short')}</label>
+              <label><input type="radio" name="emb-v" value="long" /> {t('embed.long')}</label>
+            </span>
+            <span role="radiogroup" aria-label={t('embed.lang')}>
+              <span class="eblbl">{t('embed.lang')}</span>
+              <label><input type="radio" name="emb-l" value="sv" checked={lang === 'sv'} /> Svenska</label>
+              <label><input type="radio" name="emb-l" value="en" checked={lang === 'en'} /> English</label>
+            </span>
+          </span>
+          <span class="row">
+            <textarea readonly rows="3" data-copy data-embedsnippet>{embedSnippet}</textarea>
+            <button class="btn ghost" type="button" data-copybtn>{t('case.copy')}</button>
+          </span>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <details class="fold" open>
+    <summary>
+      <h2>{t('case.sources')}</h2>
+    </summary>
+    <div class="fold-body">
+      <ul class="srclist primary">
+        <li><a href={c.riksdagen_url}>{t('case.sources.bet')}</a> <span class="muted">({c.rm}:{c.beteckning})</span></li>
+        <li><a href={c.fulltext_url}>{t('case.sources.fulltext')}</a> <span class="muted">({c.dok_id})</span></li>
+        <li><a href={c.votering_url}>{t('case.sources.votering')}</a></li>
+        <li><a href={c.source_url}>{t('case.sources.status')}</a></li>
+      </ul>
+      {c.references.length > 0 && (
+        <details class="refs disc">
+          <summary>{t('case.sources.refs')}</summary>
+          <ul class="srclist">
+            {c.references.map((r) => (
+              <li>
+                <a href={`https://data.riksdagen.se/dokument/${r.dok_id}.html`}>{r.label}</a>
+                {r.titel && <span class="muted"> — {r.titel}</span>}
+                {r.undertitel && <span class="muted"> {r.undertitel}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <p class="muted srcnote">{t('case.source')}</p>
+    </div>
+  </details>
   </div>
 
   <script is:inline define:vars={{ pageAbsUrl, embedUrls, embedHeights, embedTitle, embedListener }}>
@@ -777,91 +617,9 @@ const caseJsonLd = {
   </script>
 
   <style>
-    /* result + context strip under the title */
-    .ctx { max-width: 50rem; padding: 1rem 1.3rem 1.05rem; }
-    .ctx p { margin: 0.55rem 0 0; max-width: none; }
-    .ctx .ctx-out { margin: 0 0 0.55rem; font-family: var(--display); font-size: 1.22rem; font-weight: 700; }
-    .ctx .ctx-out[data-out='Ja'] { color: #24643a; }
-    .ctx .ctx-out[data-out='Nej'] { color: var(--nej); }
-    .ctx-dec { padding-top: 0.7rem; border-top: 1px solid var(--line-soft); }
-    .ctx-dec a { font-weight: 600; }
-    .ctx-sib { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; justify-content: space-between; font-size: 0.86rem; }
-    .ctx-gov { font-size: 0.86rem; }
-
     /* the date chip is a link to its month; keep it reading as a chip */
     .datechip { text-decoration: none; }
     .datechip:hover { background: #e4dfcf; color: var(--ink); }
-    /* The plan's stance — the p6 product. Sits immediately before the vote chip
-       it implies, so the derivation reads left to right. */
-    .stance {
-      display: inline-block; margin-right: 0.4rem; font-size: 0.78rem;
-      color: var(--ink-2); white-space: nowrap; cursor: help;
-    }
-    /* Evidence tier. Only `explicit` is emphasised — the weaker tiers must not
-       look like a verdict, so they stay grey and quiet. */
-    .tier {
-      display: inline-block; margin-left: 0.4rem; padding: 0.05rem 0.4rem;
-      border-radius: 4px; font-size: 0.7rem; font-weight: 600; white-space: nowrap;
-      vertical-align: middle; cursor: help; background: #ecebe6; color: #5d5a52;
-    }
-    .tier[data-tier='explicit'] { background: #d8e8d2; color: #2f5326; }
-    /* Glyph-only cells need a text equivalent: a screen reader announces nothing
-       for ✓/✕/⚑ and cannot reach a `title`, so the label is kept in the DOM and
-       hidden visually rather than dropped. */
-    .srtext {
-      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-      overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
-    }
-    .compare.tight th, .compare.tight td { padding: 0.42rem 0.55rem; }
-    /* Phone: six columns cannot all keep full width at 390px. The per-vote
-       breakdown is the one cell that is reference detail rather than the
-       comparison itself, so it collapses first (still in the DOM, still in the
-       chip's tooltip). .tablewrap is the safety net — if a long tier label or a
-       large font still overflows, the table scrolls inside its own box instead
-       of forcing the whole page sideways. */
-    .tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    @media (max-width: 640px) {
-      .compare.tight th, .compare.tight td { padding: 0.4rem 0.3rem; }
-      .compare.tight .counts { display: none; }
-      /* The last two columns are sized by their label, not their data — a 30px
-         dot meter under a 95px "CONFIDENCE", and a tier chip held on one line.
-         Shrinking the header and letting the chip wrap costs nothing a reader
-         needs, and is better than abbreviating both to something cryptic. */
-      .compare.tight th { font-size: 0.66rem; letter-spacing: 0.03em; }
-      .compare.tight .tier { white-space: normal; }
-    }
-    /* Small phones (SE/mini). Past this the table would scroll inside .tablewrap
-       — which is fine, but a slightly smaller header buys the last ~15px and
-       keeps all six columns on screen instead. */
-    @media (max-width: 430px) {
-      .compare.tight th { font-size: 0.6rem; }
-      .compare.tight .votechip { padding: 0.1rem 0.45rem; }
-    }
-    .c-verdict { white-space: nowrap; }
-    .c-verdict .match, .c-verdict .mismatch { font-size: 1.02rem; cursor: help; }
-    .flag { margin-left: 0.3rem; color: #7a4b12; font-size: 0.88rem; cursor: help; }
-    /* "Authored the reservation": a document in the party's own colour — it is
-       the party's own paper being voted down. Mixed toward ink because the raw
-       brand colours are not all legible on the warm paper (SD yellow, MP lime
-       and M sky-blue vanish otherwise), which is the same problem .pbadge
-       solves with a hairline ring. */
-    .authored {
-      display: inline-flex; vertical-align: middle; margin-left: 0.35rem; cursor: help;
-      color: color-mix(in srgb, var(--pc) 72%, var(--ink));
-    }
-    .authored svg { display: block; width: 11px; height: 13px; }
-    /* Header/content alignment: .tier and .tag carry a left margin so they can
-       sit after a chip inline in the cards below, but in the table they are the
-       cell's only content and that margin pushed them off their <th>. */
-    .compare .tier { margin-left: 0; }
-    .c-conf { width: 3.2rem; }
-    .tag {
-      display: inline-block; margin-left: 0.4rem; padding: 0.05rem 0.4rem;
-      border-radius: 4px; font-size: 0.7rem; font-weight: 600; white-space: nowrap;
-      vertical-align: middle; cursor: help;
-    }
-    .tag.own { background: #eceae2; color: #55524a; }
-    .omvarld { background: #eef3f8; border-radius: 6px; padding: 0.5rem 0.8rem; font-size: 0.88rem; }
     .summary { font-size: 1.05rem; line-height: 1.6; color: var(--ink-2); max-width: 46rem; margin: 0.55rem 0 0.2rem; }
     .atstake { font-size: 0.95rem; line-height: 1.55; color: var(--ink-2); max-width: 46rem; margin: 0.4rem 0 0.2rem; padding: 0.5rem 0.8rem; background: #eef3f8; border-radius: 6px; }
     .chip.topic { background: #e5efdb; color: #3f5a2a; font-weight: 600; }
@@ -871,110 +629,123 @@ const caseJsonLd = {
     .brief-side { margin-bottom: 0.7rem; border-left: 4px solid var(--muted); }
     .brief-side[data-side='Ja'] { border-left-color: #2f7d4f; }
     .brief-side[data-side='Nej'] { border-left-color: #a8452f; }
-    .brief-head { margin: 0 0 0.5rem; font-weight: 600; font-size: 0.92rem; }
-    .brief-head .votechip { min-width: 4.2rem; text-align: center; margin-right: 0.5rem; }
+    .brief-head { margin: 0 0 0.45rem; font-weight: 600; font-size: 0.94rem; line-height: 1.5; max-width: none; }
+    .brief-head:last-child { margin-bottom: 0; }
+    .brief-head .votechip { margin-right: 0.45rem; }
+    .brief-abstain { margin: 0 0 0.5rem; font-size: 0.84rem; line-height: 1.5; color: var(--muted); max-width: none; }
+    .brief-abstain .votechip { margin-right: 0.35rem; }
     .brief-body { margin: 0; font-size: 0.94rem; line-height: 1.55; color: var(--ink-2); }
     .brief-alt + .brief-alt { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--rule, #e3e3e3); }
     .brief-altlabel { margin: 0 0 0.2rem; font-size: 0.85rem; font-weight: 600; }
     .briefnote { font-size: 0.78rem; font-style: italic; margin: 0.3rem 0 0; }
-    .mtnote { font-size: 0.8rem; font-style: italic; }
-    .qtrans { display: block; margin-top: 0.25rem; font-size: 0.92em; color: var(--muted); font-style: italic; }
-    details.original { margin-top: 0.5rem; font-size: 0.88rem; }
-    details.original summary { color: var(--muted); cursor: pointer; }
-    .mm-note { font-size: 0.8rem; margin: 0.5rem 0 0; }
-    .mapnote { font-size: 0.86rem; margin: -0.4rem 0 0.9rem; max-width: 46rem; }
-    /* Per-party card. Every party gets the same shape; a divergence is marked by
-       the party's own colour on the left edge and a tinted surface, not by being
-       moved somewhere else. */
-    .partycard { border-left: 3px solid transparent; }
-    .partycard[data-diverges] {
-      border-left-color: var(--pc);
-      background: linear-gradient(90deg, color-mix(in srgb, var(--pc) 6%, var(--panel)), var(--panel) 22rem);
-    }
-    .pc-head {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 0.6rem 0.9rem; flex-wrap: wrap;
-    }
-    .pc-who { display: inline-flex; align-items: center; gap: 0.45rem; min-width: 0; }
-    /* Always visible, so a closed card still answers "why" and "on what" —
-       the disclosure below holds the full reasoning and every quote. */
-    .pc-gist { margin: 0.5rem 0 0; font-size: 0.94rem; line-height: 1.55; color: var(--ink-2); }
-    .pc-docs { margin: 0.4rem 0 0; font-size: 0.84rem; }
-    /* The "more info" affordance: a real button-ish target rather than a bare
-       word, with a chevron that turns on open so the state is visible. */
-    .pc-more { margin-top: 0.6rem; }
-    .pc-more > summary {
-      display: inline-flex; align-items: center; gap: 0.4rem;
-      padding: 0.22rem 0.7rem 0.22rem 0.55rem; border: 1px solid var(--line);
-      border-radius: 999px; background: var(--panel-2);
-      font-size: 0.82rem; font-weight: 600; color: var(--accent);
-      cursor: pointer; list-style: none;
-      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-    }
-    .pc-more > summary::-webkit-details-marker { display: none; }
-    .pc-more > summary::before {
-      content: ''; flex: none;
-      border-left: 5px solid currentColor;
-      border-top: 4px solid transparent; border-bottom: 4px solid transparent;
-      transition: transform 0.15s ease;
-    }
-    .pc-more[open] > summary::before { transform: rotate(90deg); }
-    .pc-more > summary:hover {
-      background: var(--accent-wash); border-color: var(--accent); color: var(--accent-ink);
-    }
-    .pc-more > p:first-of-type { margin-top: 0.7rem; }
-    /* the tier caveat, closing the disclosure — set apart from the reasoning */
-    .pc-more .mm-note {
-      margin: 0.8rem 0 0; padding-top: 0.6rem; border-top: 1px solid var(--line-soft);
-      color: var(--muted);
-    }
-    .pc-cmp { display: inline-flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
-    /* plan → actual, so the summary reads as the same comparison as the table */
-    .pc-arrow { color: var(--muted); font-size: 0.9rem; }
-    .pc-cmp .match, .pc-cmp .mismatch { font-size: 1rem; cursor: help; }
-    .pc-cmp .tier { margin-left: 0; }
-    @media (max-width: 560px) {
-      .partycard > summary { gap: 0.35rem 0.6rem; }
-      .pc-cmp { font-size: 0.94rem; }
-    }
-    .aihead-note { margin: -0.3rem 0 0.8rem; max-width: 64ch; font-size: 0.9rem; line-height: 1.5; }
-    .srclist { margin: 0.2rem 0; padding-left: 1.2rem; }
-    .srclist li { margin: 0.25rem 0; }
-    .meanings p { margin: 0.45rem 0; }
-    /* One column on phones and tablets, the chamber capped so it never runs the
-       full measure; two columns once there is room for the chamber beside the
-       brief. The brief keeps its own 46rem cap either way. */
-    .chambercol { max-width: 620px; margin: 1.2rem auto 0; }
-    .chambercol h2 { font-size: 1.15rem; margin-top: 1.1rem; }
-    @media (min-width: 1000px) {
+    .mtnote { font-size: 0.8rem; font-style: italic; max-width: none; }
+    details.original { margin-top: 0.6rem; }
+    details.original p { font-size: 0.88rem; }
+
+    /* ── what was decided | how the vote went ──────────────────────────────
+       One column on phones and tablets, in reading order. Two once there is
+       room: the explanation keeps its 46rem measure and the result takes what
+       is left, never less than 22rem — at 19rem the result's own headline broke
+       over two lines and the facts under it ran to three each. */
+    .overview :is(.brief, .resultcol) > h2 { margin-top: 1.8rem; }
+    .resultcol { max-width: 46rem; }
+    .resultcol > h2 { margin-top: 2.4rem; }
+    @media (min-width: 1100px) {
       .overview.two {
-        display: grid; grid-template-columns: minmax(0, 46rem) minmax(0, 1fr);
-        gap: 2.4rem; align-items: start;
+        display: grid; grid-template-columns: minmax(0, 46rem) minmax(22rem, 1fr);
+        gap: 0 2.4rem; align-items: start;
       }
-      /* start level with the brief's h2, not above it */
-      .overview.two .chambercol { margin-top: 2.2rem; max-width: none; }
+      .overview.two > .resultcol { max-width: none; }
+      .overview.two > .resultcol > h2 { margin-top: 1.8rem; }
     }
+    /* the result: figures, seats, and where the vote belongs */
+    .ctx { padding: 1rem 1.3rem 1.05rem; }
+    .ctx p { margin: 0.55rem 0 0; max-width: none; }
+    .ctx .ctx-out { margin: 0 0 0.55rem; font-family: var(--display); font-size: 1.22rem; font-weight: 700; line-height: 1.3; text-wrap: balance; }
+    .ctx .ctx-out[data-out='Ja'] { color: #24643a; }
+    .ctx .ctx-out[data-out='Nej'] { color: var(--nej); }
+    /* Capped: at the full column the chamber outweighs the figures it illustrates. */
+    .ctx :global(.hemicycle) { max-width: 24rem; margin: 1.1rem auto 0.9rem; }
+    .ctx-facts {
+      display: grid; gap: 0.7rem; margin: 0; padding-top: 0.9rem; border-top: 1px solid var(--line-soft);
+    }
+    .ctx-facts dt {
+      font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+    }
+    .ctx-facts dd { margin: 0.12rem 0 0; font-size: 0.9rem; line-height: 1.45; color: var(--ink-2); }
+    .ctx-facts .ctx-main { font-weight: 600; }
+    .meanings h3 { margin: 0 0 0.5rem; font-size: 1.02rem; }
+    .meanings p { margin: 0.45rem 0; font-size: 0.93rem; max-width: none; }
     .meanings .votechip { min-width: 4.2rem; text-align: center; margin-right: 0.5rem; }
-    /* counterfactual outcome. The gold left edge is only drawn when the decision
-       actually changes — otherwise this is a null result and should not shout. */
-    .flipbox { border-left: 3px solid var(--line); }
+
+    /* ── under the party list: the counterfactual, and who broke ranks ────
+       Both sit flush under the list so the three read as one block. The gold
+       left edge is only drawn when the decision actually changes — otherwise
+       this is a null result and should not shout. */
+    .flipbox { padding: 0.85rem 1.2rem 0.8rem; border-left: 3px solid var(--line); }
     .flipbox.hot { border-left-color: var(--gold, #d9a441); background: #fdfaf2; }
-    .flipbox p { margin: 0.4rem 0; }
-    .flipbox .fb-head { display: flex; align-items: center; gap: 0.5rem; margin-top: 0; }
+    .flipbox p { margin: 0.4rem 0 0; max-width: none; }
+    .flipbox .fb-head { display: flex; align-items: center; gap: 0.4rem 0.6rem; flex-wrap: wrap; margin-top: 0; }
     .flipbox .fb-mark {
       display: inline-flex; align-items: center; justify-content: center;
       width: 22px; height: 22px; border-radius: 50%; flex: 0 0 auto;
       background: var(--line); color: var(--ink-2); font-size: 13px; font-weight: 700;
     }
     .flipbox.hot .fb-mark { background: var(--gold, #d9a441); color: #1a1712; }
-    .flipbox .fb-who { font-size: 0.92rem; }
-    .flipbox .fb-who .pbadge-wrap { display: inline-flex; align-items: center; gap: 0.3rem; }
     .flipbox .fb-counts {
-      display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;
+      display: inline-flex; align-items: center; gap: 0.35rem; margin-left: auto;
       font-variant-numeric: tabular-nums;
     }
-    .flipbox .fb-arrow { color: var(--muted); margin: 0 0.25rem; }
-    .flipbox .fb-note { font-size: 0.8rem; margin-bottom: 0; }
+    .flipbox .fb-arrow { color: var(--muted); margin: 0 0.2rem; }
+    .flipbox .fb-who { font-size: 0.92rem; }
+    /* The method note is the same two sentences on every such box; one click away. */
+    .fb-how { margin-top: 0.5rem; }
+    .fb-how > summary { font-size: 0.8rem; }
+    .fb-how p { margin: 0.3rem 0 0; max-width: 74ch; font-size: 0.82rem; }
+    .dissent { padding: 0.75rem 1.2rem; }
+    .dissent > summary { font-size: 0.95rem; color: var(--ink); }
+    .dissent > summary .muted { font-weight: 400; }
+    .dissent table { margin-top: 0.6rem; }
+    .dissent-note { font-size: 0.82rem; margin: 0.5rem 0 0; }
+
+    /* ── the folded sections ──────────────────────────────────────────────
+       A heading that opens. The h2 stays an h2 so the page outline is the same
+       whether or not anything is open. */
+    .folds { margin-top: 2.8rem; border-bottom: 1px solid var(--line); }
+    .fold { border-top: 1px solid var(--line); }
+    .fold > summary {
+      display: block; cursor: pointer; padding: 0.95rem 0.6rem; margin: 0 -0.6rem; list-style: none;
+      border-radius: var(--radius-sm); transition: background 0.15s ease;
+    }
+    .fold > summary::-webkit-details-marker { display: none; }
+    .fold > summary:hover { background: color-mix(in srgb, var(--accent-wash) 60%, transparent); }
+    .fold > summary h2 { display: inline; margin: 0; font-size: 1.25rem; }
+    .fold > summary:hover h2 { color: var(--accent-ink); }
+    /* the same chevron every disclosure on the site draws, a size up */
+    .fold > summary h2::before {
+      content: ''; display: inline-block; width: 0.36em; height: 0.36em; margin: 0 0.75rem 0 0.15rem;
+      vertical-align: 0.16em;
+      border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+      transform: rotate(-45deg); transition: transform 0.15s ease;
+    }
+    .fold[open] > summary h2::before { transform: translateY(-0.1em) rotate(45deg); }
+    .fold-sub { margin-left: 0.6rem; font-size: 0.88rem; color: var(--muted); }
+    .fold-body { padding: 0 0 1.3rem; }
+    .fold-body h3 { font-size: 1.02rem; margin: 1.2rem 0 0.4rem; }
+    .fold-body > h3:first-child { margin-top: 0.3rem; }
+    .fold-body .card { margin-top: 0.4rem; }
+    @media (max-width: 640px) {
+      .fold-sub { display: block; margin: 0.25rem 0 0 1.45rem; }
+    }
+    .srclist { margin: 0.2rem 0; padding-left: 1.2rem; }
+    .srclist li { margin: 0.25rem 0; }
+    .srclist.primary {
+      display: flex; flex-wrap: wrap; gap: 0.25rem 1.6rem; list-style: none;
+      padding: 0; margin: 0.1rem 0 0.7rem; max-width: none;
+    }
+    .srclist.primary li { margin: 0; }
+    .refs ul { font-size: 0.92rem; margin-top: 0.5rem; }
+    .srcnote { font-size: 0.82rem; margin: 0.7rem 0 0; }
     .sharebox label { display: block; margin-bottom: 0.9rem; font-size: 0.86rem; color: var(--muted); }
     .sharebox label > span:first-child { display: block; margin-bottom: 0.25rem; }
     /* Wraps, and the field may shrink: a text input's automatic minimum is its

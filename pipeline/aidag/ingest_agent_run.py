@@ -65,7 +65,36 @@ def parse_sim(
     )
 
 
-def run(run_id: str, input_path: str, model: str, batch_id: str = DEFAULT_BATCH_ID) -> None:
+def resolve_model(run_id: str, model: str | None) -> str:
+    """The model to book a run's decisions under.
+
+    A run a term registers is read by one model, and that model is in the
+    registry: left out, `--model` is that one; given, it has to be that one.
+    `--model` is the operator's word for what ran, and its old default was
+    `claude-sonnet-4-6` — one forgotten flag booked a batch under a model that
+    never saw it, and with two terms on two models the wrong *valid* id is a
+    slip away. A run no term registers still has to say what it ran on."""
+    from aidag import terms
+
+    reader = terms.reader_of_run(run_id)
+    if reader is None:
+        if not model:
+            raise SystemExit(
+                f"agent-ingest: no term registers run {run_id!r}, so nothing says which "
+                "model it ran on — pass --model."
+            )
+        return model
+    if model and model != reader[0]:
+        raise SystemExit(
+            f"agent-ingest: run {run_id!r} is read by {reader[0]} (terms.py) — refusing to "
+            f"book its decisions as {model}. One model reads a term; if the batch really "
+            "ran on another model, it belongs to another run."
+        )
+    return reader[0]
+
+
+def run(run_id: str, input_path: str, model: str | None, batch_id: str = DEFAULT_BATCH_ID) -> None:
+    model = resolve_model(run_id, model)
     data = json.loads(open(input_path).read())
     positions = pl.read_parquet(PROCESSED_DIR / "party_positions.parquet")
     actual: dict[str, dict[str, str]] = {}
@@ -108,7 +137,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--input", required=True)
-    parser.add_argument("--model", default="claude-fable-5[1m] (claude-code-subagent)")
+    parser.add_argument("--model", default=None)
     parser.add_argument("--batch-id", default=DEFAULT_BATCH_ID)
     args = parser.parse_args()
     run(run_id=args.run_id, input_path=args.input, model=args.model, batch_id=args.batch_id)

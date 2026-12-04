@@ -5,9 +5,11 @@
  * be read. Deliberately monochrome: colour here would say good/bad, and a
  * low-confidence stance is not a worse one, only a less certain one.
  *
- * Shared by the case table and the per-party vote list so the two stay in sync,
- * and so the meter occupies the same fixed width on every row — a text marker
- * that appeared on only some rows shifted the vote chips out of column.
+ * Used by the per-party vote list, where the meter occupies the same fixed width
+ * on every row — a text marker that appeared on only some rows shifted the vote
+ * chips out of column. The case page's party list states confidence in words
+ * inside the opened row instead (`PartyPlanList.astro`), whose closed row is kept
+ * to five things.
  */
 import { useTranslations, type Lang } from '../i18n/ui';
 

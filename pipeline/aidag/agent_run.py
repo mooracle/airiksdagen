@@ -30,6 +30,7 @@ from aidag.config import (
     PROMPT_VERSION,
     version_ge,
 )
+from aidag import terms
 from aidag.corpus import context_key
 from aidag.promptgen import build_system_blocks, p6_decidable, render_user_message
 from aidag.simulate import collected_ids
@@ -41,12 +42,26 @@ def run_dir(run_id: str):
     return INTERIM_DIR / "agentrun" / run_id
 
 
-def _load_cases() -> list[dict]:
-    return (
-        pl.read_parquet(PROCESSED_DIR / "cases.parquet")
-        .sort("datum", "votering_id")
-        .to_dicts()
+def _load_cases(run_id: str, until: str | None = None) -> list[dict]:
+    """The votes this run decides: those of its own term, oldest first.
+
+    `cases.parquet` holds every term. A run reads one — its manifestos, its
+    roles — so a vote of another term is never this run's to decide, and a run
+    no term names (an experiment mirroring an older run) reads the default term,
+    which is the one all of them were made over.
+
+    `until` holds back everything after that day. The sitting term is analysed
+    a closed month at a time (docs/plans/multiterm-ui.md, "Operating process"),
+    and the month still running is not issued by leaving this unset.
+    """
+    from aidag import terms
+
+    cases = pl.read_parquet(PROCESSED_DIR / "cases.parquet").filter(
+        pl.col("rm").is_in(terms.term_of_run(run_id).riksmoten)
     )
+    if until:
+        cases = cases.filter(pl.col("datum") <= until)
+    return cases.sort("datum", "votering_id").to_dicts()
 
 
 def _system_filename(party: str, case: dict, prompt_version: str) -> str:
@@ -161,6 +176,26 @@ def _pending(
     return sims
 
 
+def workflow_call(manifest_path: Path, reader: tuple[str, str | None]) -> str:
+    """The Workflow line for a grouped manifest, with the term's model filled in.
+
+    Printed rather than left to the runbook: the model was typed from memory, and
+    with two terms on two models the id that was right for the last term is a
+    valid id and the wrong one."""
+    model, effort = reader
+    args = f'manifestPath: "{Path(manifest_path).resolve()}", model: "{model}"'
+    if effort:
+        args += f', effort: "{effort}"'
+    if model != "claude-opus-5":
+        # full-v4 loaded its manifests with a Sonnet agent; from 2026–2030 on,
+        # every agent of a term runs on the term's model, the loader included
+        args += f', loaderModel: "{model}"'
+    return (
+        '    Workflow({ scriptPath: "scripts/grouped_batch_workflow.js",\n'
+        f"               args: {{ {args} }} }})"
+    )
+
+
 def prepare(
     run_id: str,
     batch_size: int = 240,
@@ -168,15 +203,19 @@ def prepare(
     mirror_run: str | None = None,
     prompt_version: str = PROMPT_VERSION,
     context_limit: int = 200_000,
+    until: str | None = None,
 ) -> None:
     """Write the NEXT batch manifest from whatever is still pending.
+
+    Only votes of the run's own term are issued, and with `until` only those up
+    to that day (see `_load_cases`).
 
     group > 1 packs N cases per agent; group == 0 packs by size, filling each
     agent up to --context-limit (and the output cap). Cases are bucketed by
     (party, context) — one agent then decides several cases while reading the
     party corpus once (see scripts/grouped_batch_workflow.js)."""
     base = run_dir(run_id)
-    cases = _load_cases()
+    cases = _load_cases(run_id, until)
     sims = _pending(run_id, cases, mirror_run=mirror_run, prompt_version=prompt_version)
 
     # A p6 case with no counter-proposal cannot be answered by the p6 schema: the
@@ -186,20 +225,43 @@ def prepare(
     # defect being re-manufactured on the next run — `promptgen.p6_decidable` has
     # the mechanism and what it cost on full-v4. Issuing them has to be a
     # deliberate, visible act; it is never the default.
+    held = 0
     if version_ge(prompt_version, "p6"):
         blocked = {cid for cid, _party, case in sims if not p6_decidable(case, ARM)}
         if blocked:
+            held = len(blocked)
+            # Two different reasons, and only one of them is final. A vote whose
+            # casemeta is not built yet has no p6 <arende> to render — it is
+            # waiting for `casemeta-prepare`, which every new vote of the sitting
+            # term does. A vote with a record and still no counter-proposal is
+            # the undecidable class.
+            from aidag.casemeta import load_casemeta
+
+            built = load_casemeta()
             vids = sorted({cid.split(":")[1] for cid in blocked})
+            waiting = [v for v in vids if v not in built]
+            final = [v for v in vids if v in built]
             sims = [s for s in sims if s[0] not in blocked]
-            print(
-                f"HELD OUT: {len(blocked)} sims across {len(vids)} cases with no "
-                f"counter-proposal — undecidable under {prompt_version}, not issued"
-            )
-            for vid in vids:
-                print(f"  {vid}")
+            if waiting:
+                print(
+                    f"HELD OUT: {len(waiting)} cases have no casemeta record yet — nothing to "
+                    f"render under {prompt_version}. Run casemeta-prepare for them first."
+                )
+                for vid in waiting:
+                    print(f"  {vid}")
+            if final:
+                print(
+                    f"HELD OUT: {len(final)} cases with no counter-proposal — "
+                    f"undecidable under {prompt_version}, not issued"
+                )
+                for vid in final:
+                    print(f"  {vid}")
 
     if not sims:
-        print("nothing pending — run complete")
+        print(
+            f"nothing issued — {held} decisions held out, see above" if held
+            else "nothing pending — run complete"
+        )
         return
 
     (base / "system").mkdir(parents=True, exist_ok=True)
@@ -305,6 +367,7 @@ def prepare(
                 "sys": _system_file(party, case),
             })
     manifest_path = base / "batches" / f"batch-{n:03d}.json"
+    reader = terms.reader_of_run(run_id)
     n_sims = sum(
         len(i["cids"]) if i["kind"] == "simgroup" else 1
         for i in items
@@ -317,6 +380,9 @@ def prepare(
             {
                 "run_id": run_id,
                 "prompt_version": prompt_version,
+                # the model this run's term registers; the workflow refuses to
+                # run the manifest on another one
+                **({"model": reader[0]} if reader else {}),
                 "n_sims": n_sims,
                 "cases_dir": str(base / "cases"),
                 "groups_dir": str(base / "groups"),
@@ -330,13 +396,16 @@ def prepare(
     print(f"batch manifest: {manifest_path}")
     print(f"  {n_sims} decisions in this batch")
     print(f"  remaining after this batch: {len(sims) - n_sims} decisions")
+    if reader and group != 1:
+        print("  run it on the model this term is read by (terms.py):")
+        print(workflow_call(manifest_path, reader))
 
 
 def status(run_id: str, prompt_version: str = PROMPT_VERSION) -> None:
     # `prompt_version` is part of the cid, so it MUST match the run's — a p6 run
     # reported against the p5 default shows 0/20312 done after a perfectly good
     # batch, which invites re-running work that is already paid for and ingested.
-    cases = _load_cases()
+    cases = _load_cases(run_id)
     sims = _pending(run_id, cases, prompt_version=prompt_version)
     total_sims = len(cases) * len(PARTY_CODES)
     done_sims = total_sims - len(sims)

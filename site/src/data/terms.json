@@ -24,6 +24,8 @@
    },
    "manifesto_year": 2022,
    "run_id": "full-v4",
+   "model": "claude-opus-5",
+   "effort": "high",
    "status": "closed",
    "as_of": null,
    "sources": [
@@ -50,9 +52,11 @@
     "L": 19
    },
    "manifesto_year": 2026,
-   "run_id": null,
+   "run_id": "term2026-v1",
+   "model": "claude-opus-5-5",
+   "effort": "high",
    "status": "open",
-   "as_of": "2026-12-01",
+   "as_of": "2026-12-03",
    "sources": [
     "https://data.riksdagen.se/votering/ (2026/27:1130-1, statsministeromröstning)",
     "https://sv.wikipedia.org/wiki/Regeringsbildningen_i_Sverige_efter_valet_2026"

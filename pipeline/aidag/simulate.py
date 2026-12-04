@@ -405,12 +405,14 @@ def verify_run(run_id: str):
     unsigned: list[str] = []
     decidable: dict[tuple[str, str], bool] = {}
     corpus_map = {}
+    models: dict[str, int] = {}
     for path in files:
         for line in path.read_text().splitlines():
             if not line.strip():
                 continue
             d = json.loads(line)
             n += 1
+            models[d.get("model") or ""] = models.get(d.get("model") or "", 0) + 1
             cid = f"{d['parti']}:{d['votering_id']}:{d['prompt_version']}:{d['arm']}"
             if cid in seen:
                 dupes += 1
@@ -454,6 +456,20 @@ def verify_run(run_id: str):
                 if c["quote"] and _normalize_ws(c["quote"]) not in source:
                     bad_quotes += 1
     yield ("no duplicate custom_ids", dupes == 0, f"{dupes} dupes in {n} decisions")
+    # A term is read by one model (terms.py). Two in one run make its parties'
+    # figures a mix of two readers, and nothing downstream would show it: every
+    # aggregate is computed over the run, not over the model.
+    from aidag import terms
+
+    reader = terms.reader_of_run(run_id)
+    if reader is not None:
+        strays = {m or "(none)": k for m, k in models.items() if m != reader[0]}
+        yield (
+            "every decision was made by the model the term registers",
+            not strays,
+            f"{n - sum(strays.values())} of {n} on {reader[0]}"
+            + (f" — others: {strays}" if strays else ""),
+        )
     yield ("citation quotes are real substrings", bad_quotes == 0, f"{bad_quotes} hallucinated of {n}")
     yield (
         "citations only cite in-context documents",

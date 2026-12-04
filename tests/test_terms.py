@@ -44,6 +44,18 @@ class TestRegistryShape:
         runs = [t.run_id for t in terms.TERMS if t.run_id]
         assert len(runs) == len(set(runs))
 
+    def test_a_run_names_the_model_that_reads_its_term(self):
+        """A pinned id, never a tier alias: `opus` is whatever the session's Opus
+        is that day, and a term lasts four years."""
+        for t in terms.TERMS:
+            if t.run_id:
+                assert t.model and t.model.startswith("claude-"), t.id
+                assert t.effort in {"low", "medium", "high", "xhigh", "max"}, t.id
+        assert terms.reader_of_run("full-v4") == ("claude-opus-5", "high")
+        assert terms.reader_of_run("term2026-v1") == ("claude-opus-5-5", "high")
+        assert terms.reader_of_run("some-experiment") is None
+        assert terms.reader_of_run(None) is None
+
     def test_default_term_is_registered_and_has_a_run(self):
         # The term-less URLs resolve here; a default with nothing published
         # would turn every one of them into an empty page.
@@ -107,10 +119,37 @@ class TestLegacyConstantsAgree:
             for code in PARTY_CODES:
                 assert PARTIES[code]["bloc"] == terms.role_at(code, datum), (code, datum)
 
-    def test_analytics_gov_is_the_coalition_of_that_window(self):
+    def test_the_defeats_read_the_government_of_the_day(self):
+        """`analytics.GOV` was M, KD and L for every vote. The governing parties
+        are whoever held office that day: on 25 November 2026 the caretaker
+        coalition lost both abortion-law points of SoU3 to the committee
+        majority, and those two are the term's defeats so far."""
         from aidag import analytics
+        from aidag.config import PROCESSED_DIR
 
-        assert tuple(analytics.GOV) == terms.government_at("2024-06-01").coalition
+        assert not hasattr(analytics, "GOV")
+        if not (PROCESSED_DIR / "cases.parquet").exists():
+            pytest.skip("data/processed absent")
+        new = analytics.gov_defeats(terms.term("2026-2030"))
+        assert {r["bet"] for r in new} >= {"2026/27:SoU3 p.2", "2026/27:SoU3 p.3"}
+        assert all(r["bet"].startswith("2026/27:") for r in new)
+        old = analytics.gov_defeats(terms.term("2022-2026"))
+        assert len(old) == 10 and not any(r["bet"].startswith("2026/27:") for r in old)
+
+    def test_a_vote_belongs_to_the_same_term_by_riksmote_and_by_date(self):
+        """`terms.term_on` answers for callers that hold a date and no riksmöte
+        (a citation being resolved to its manifesto). It is only allowed to
+        exist because the two rules agree on every vote there is."""
+        import polars as pl
+
+        from aidag.config import PROCESSED_DIR
+
+        path = PROCESSED_DIR / "cases.parquet"
+        if not path.exists():
+            pytest.skip("data/processed absent")
+        cases = pl.read_parquet(path, columns=["rm", "datum"]).unique()
+        for rm, datum in cases.iter_rows():
+            assert terms.term_of_rm(rm).id == terms.term_on(datum).id, (rm, datum)
 
     def test_tido_constants_are_kristersson_one(self):
         g = terms.government_at("2024-06-01")

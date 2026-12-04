@@ -17,6 +17,7 @@
  */
 import Base from '../layouts/Base.astro';
 import DecisionList from '../components/DecisionList.astro';
+import NextTerm from '../components/NextTerm.astro';
 import PartyBadge from '../components/PartyBadge.astro';
 import SeatArc from '../components/SeatArc.astro';
 import { getMeta, getAggregate, listCorpusDocs, getCorpusAnchors, getCitingVotes } from '../lib/data';
@@ -24,7 +25,7 @@ import {
   chamberSeats, currentTerm, formedGovernment, listTermsNewestFirst, majority, roleInTerm,
   seatsOf, termLabel,
 } from '../lib/terms';
-import { decisionsOfTerm, termsWithVotes, votesOfTerm } from '../lib/votes';
+import { decisionsOfTerm, termsWithRates, termsWithVotes, votesOfTerm } from '../lib/votes';
 import { topicSlug } from '../lib/topics';
 import { agreementColor } from '../lib/scale';
 import { count, dateLong, joinList, nfmt } from '../lib/format';
@@ -50,9 +51,16 @@ const opposition = gov
   : [];
 const short = majority() - govSeats - supSeats;
 
-// ── the newest term with analysed votes ─────────────────────────────────────
+// ── the newest term with votes — and the newest with enough to compare ──────
+// Two terms for the first months after an election. The decisions listed are
+// the sitting Riksdag's from its first vote; a party's share is printed only
+// for a term with enough analysed votes to carry one (`RATES_FROM`), which for
+// those months is the term before. Each is named where it is used.
 const analysed = termsWithVotes();
 const dataTerm = listTermsNewestFirst().find((x) => analysed.has(x.id)) ?? null;
+const withRates = termsWithRates();
+const ratesTerm = listTermsNewestFirst().find((x) => withRates.has(x.id)) ?? null;
+const ratesLabel = ratesTerm ? termLabel(ratesTerm.id) : '';
 const dataLabel = dataTerm ? termLabel(dataTerm.id) : '';
 const decisions = dataTerm ? decisionsOfTerm(dataTerm.id) : [];
 const votes = dataTerm ? votesOfTerm(dataTerm.id) : [];
@@ -62,7 +70,7 @@ interface GapData {
   headline: { n: number; gap: number; gap_rate: number | null };
   per_party: Record<string, { explicit: { n: number; gap: number; gap_rate: number | null } }>;
 }
-const gap = dataTerm ? getAggregate<GapData>('gap', dataTerm.id) : null;
+const gap = ratesTerm ? getAggregate<GapData>('gap', ratesTerm.id) : null;
 const gapRows = gap
   ? meta.hemicycle_order
       .filter((code) => gap.per_party[code]?.explicit.gap_rate != null)
@@ -193,6 +201,10 @@ const lede = sv
     )}
   </div>
 
+  {/* The sitting Riksdag has no analysed votes yet: say that they are next,
+      here, before the reader meets a list of decisions from the term before. */}
+  {lagging && <NextTerm lang={lang} term={now} link="term" />}
+
   {/* ── Latest decisions ────────────────────────────────────────────────── */}
   {dataTerm && decisions.length > 0 && (
     <>
@@ -201,8 +213,8 @@ const lede = sv
       <p class="muted sub">
         {lagging
           ? sv
-            ? `Ur riksdagen ${dataLabel}, den senaste mandatperioden med analyserade voteringar. Den nya riksdagens voteringar läggs till löpande.`
-            : `From the Riksdag ${dataLabel}, the latest term with analysed votes. The new Riksdag’s votes are added as they come.`
+            ? `Ur riksdagen ${dataLabel}, den senaste mandatperioden med analyserade voteringar.`
+            : `From the Riksdag ${dataLabel}, the latest term with analysed votes.`
           : sv ? `Riksdagen ${dataLabel}.` : `The Riksdag ${dataLabel}.`}
         {' '}{sv
           ? 'Sammanfattningen under varje rubrik är riksdagens egen.'
@@ -232,11 +244,14 @@ const lede = sv
   {/* ── Parties ─────────────────────────────────────────────────────────── */}
   <p class="eyebrow">{t('nav.parties')}</p>
   <h2>{sv ? 'Åtta partier — vad de skrev och hur de röstade' : 'Eight parties — what they wrote and how they voted'}</h2>
-  {gap && dataTerm ? (
+  {gap && ratesTerm ? (
     <>
       <p class="muted sub">
         {t('home.gapLead')}{' '}
-        {sv ? `Mandatperioden ${dataLabel}; rollen bredvid namnet är partiets i riksdagen ${nowLabel}.` : `The ${dataLabel} term; the role beside each name is the party’s in the Riksdag ${nowLabel}.`}
+        {sv ? `Mandatperioden ${ratesLabel}; rollen bredvid namnet är partiets i riksdagen ${nowLabel}.` : `The ${ratesLabel} term; the role beside each name is the party’s in the Riksdag ${nowLabel}.`}
+        {ratesTerm.id !== now.id && (sv
+          ? ` För ${nowLabel} jämförs plan och röst en avslutad månad i taget; andelar räknas först när voteringarna är tillräckligt många.`
+          : ` For ${nowLabel}, plan and vote are compared one closed month at a time; shares are computed once there are enough votes.`)}
       </p>
       <figure class="fig card prows">
         {gapRows.map((code) => {
@@ -260,7 +275,7 @@ const lede = sv
           {sv
             ? `Regeringspartier bryter oftare mot sin egen plan: de röstar för vad regeringen kommit överens om, och den överenskommelsen står inte i partiets eget program. Siffran är ett resultat, inte ett betyg.`
             : `Governing parties depart from their own plan more often: they vote for what the government has agreed, and that agreement is not in the party’s own programme. The figure is a result, not a grade.`}
-          {' '}<a href={localePath(lang, `/analys/${dataTerm.id}/`)}>{sv ? `Hela analysen ${dataLabel}` : `The full analysis ${dataLabel}`} →</a>
+          {' '}<a href={localePath(lang, `/analys/${ratesTerm.id}/`)}>{sv ? `Hela analysen ${ratesLabel}` : `The full analysis ${ratesLabel}`} →</a>
         </figcaption>
       </figure>
     </>
@@ -316,7 +331,7 @@ const lede = sv
           <span class="tc-name">{termLabel(term.id)}</span>
           <span class="tc-state" data-open={term.status === 'open' ? '' : undefined}>{term.status === 'open' ? t('term.open') : t('term.closed')}</span>
           {g && <span class="tc-line">{sv ? 'Regering' : 'Government'}: {joinList(lang, g.coalition)}{g.support.length > 0 && (sv ? ` · stöd ${joinList(lang, g.support)}` : ` · support ${joinList(lang, g.support)}`)}</span>}
-          <span class="tc-line muted">{n ? count(lang, n, 'vote') : t('term.noVotes')}</span>
+          <span class="tc-line muted">{n ? count(lang, n, 'vote') : t('term.votesNext')}</span>
         </a>
       );
     })}

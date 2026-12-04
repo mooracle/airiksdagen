@@ -1,0 +1,94 @@
+---
+/**
+ * The announcement of a Riksdag whose votes are not on the site yet.
+ *
+ * It stands where a reader would otherwise meet an empty term: on the front
+ * page under "Right now", and on the term's own page in place of its votes.
+ * Both callers render it only for a term with no analysed votes, so the day
+ * that term's votes are exported the announcement is gone without anyone
+ * having to remember to take it down.
+ *
+ * It says the votes come with the next update, and what will hold when they
+ * do — three rules that are decided, not hoped for (CLAUDE.md, "Parliamentary
+ * terms"): the term's own manifestos, roles read off the day of each vote,
+ * and nothing pooled with the term before. It names no date, because none is
+ * set; "added as they come", which four pages used to say, described a
+ * pipeline that does not publish a second term yet.
+ */
+import { previousTerm, termLabel, type Term } from '../lib/terms';
+import { dateLong } from '../lib/format';
+import { localePath, type Lang } from '../i18n/ui';
+
+interface Props {
+  lang: Lang;
+  term: Term;
+  /** where the card's own link leads: the term's page, or the term before it */
+  link: 'term' | 'previous';
+}
+const { lang, term, link } = Astro.props;
+const sv = lang === 'sv';
+const label = termLabel(term.id);
+const before = previousTerm(term);
+const beforeLabel = before ? termLabel(before.id) : null;
+const elected = dateLong(lang, term.election);
+
+const points = sv
+  ? [
+      `Varje parti mäts mot valmanifestet det gick till val på ${term.manifesto_year} — inte mot det från valet innan.`,
+      'Regering, stödparti och opposition är de som gällde dagen för varje votering.',
+      beforeLabel
+        ? `Inget räknas ihop med mandatperioden ${beforeLabel}. De två riksdagarna står sida vid sida, aldrig i samma tal.`
+        : 'Inget räknas ihop över ett val.',
+    ]
+  : [
+      `Each party is read against the manifesto it stood on in ${term.manifesto_year} — not the one from the election before.`,
+      'Government, support party and opposition are whoever held those roles on the day of each vote.',
+      beforeLabel
+        ? `Nothing is added together with the ${beforeLabel} term. The two Riksdags stand side by side, never in one figure.`
+        : 'Nothing is added together across an election.',
+    ];
+const more = link === 'term'
+  ? { href: localePath(lang, `/mandatperiod/${term.id}/`), text: sv ? `Mandat och regering ${label}` : `Seats and government ${label}` }
+  : before
+    ? { href: localePath(lang, `/mandatperiod/${before.id}/`), text: sv ? `Se riksdagen ${beforeLabel}` : `See the Riksdag ${beforeLabel}` }
+    : null;
+---
+
+<aside class="card next">
+  <div>
+    <p class="nx-k">{sv ? 'Kommer härnäst' : 'Coming next'}</p>
+    <h3>{sv ? `Riksdagen ${label}: voteringarna är nästa steg` : `The Riksdag ${label}: its votes are next`}</h3>
+    <p>
+      {sv
+        ? `För riksdagen som valdes ${elected} visar sajten vilka som sitter i den och vem som regerar. Dess voteringar läggs till i nästa uppdatering.`
+        : `For the Riksdag elected on ${elected}, this site shows who sits in it and who governs. Its votes come with the next update.`}
+    </p>
+    {more && <p class="nx-more"><a href={more.href}>{more.text} →</a></p>}
+  </div>
+  <ul class="nx-list">
+    {points.map((text) => <li>{text}</li>)}
+  </ul>
+</aside>
+
+<style>
+  .next {
+    margin: 1rem 0 0; border-left: 4px solid var(--gold);
+    display: grid; gap: 0.9rem 2.4rem;
+  }
+  @media (min-width: 900px) {
+    .next { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: start; }
+  }
+  .nx-k {
+    margin: 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--gold-deep);
+  }
+  .next h3 { margin: 0.2rem 0 0.4rem; font-family: var(--display); font-size: 1.35rem; line-height: 1.25; text-wrap: balance; }
+  .next p { margin: 0; max-width: none; font-size: 0.95rem; }
+  .next .nx-more { margin-top: 0.6rem; font-size: 0.9rem; }
+  .nx-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; font-size: 0.93rem; color: var(--ink-2); }
+  .nx-list li { position: relative; padding-left: 1.1rem; line-height: 1.5; }
+  .nx-list li::before {
+    content: ''; position: absolute; left: 0; top: 0.58em;
+    width: 0.4rem; height: 0.4rem; border-radius: 50%; background: var(--gold);
+  }
+</style>

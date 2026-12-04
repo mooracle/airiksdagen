@@ -3,10 +3,10 @@ import Base from '../layouts/Base.astro';
 import ConfidenceMeter from '../components/ConfidenceMeter.astro';
 import PartyBadge from '../components/PartyBadge.astro';
 import TermSwitch from '../components/TermSwitch.astro';
-import { getMeta, getAggregate, corpusDocsByParty, corpusCitationStats, type AreaStats } from '../lib/data';
+import { getMeta, getAggregate, corpusDocsByParty, corpusCitationStats, manifestoTermOf, type AreaStats } from '../lib/data';
 import { docTitle } from '../lib/doctext';
 import { getTerm, roleInTerm, termLabel } from '../lib/terms';
-import { termsWithVotes } from '../lib/votes';
+import { termsWithRates } from '../lib/votes';
 import { topicSlug } from '../lib/topics';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
@@ -26,7 +26,7 @@ const meta = getMeta();
 const party = meta.parties[code];
 const termObj = getTerm(term);
 const label = termLabel(term);
-const analysed = termsWithVotes();
+const analysed = termsWithRates();
 
 /** p6 gap, per party; null on the older vote-matching runs. */
 interface ValidityLevel { n: number; gap_rate: number | null }
@@ -201,7 +201,11 @@ const areaAvg = byArea?.per_party[code]?.follow_rate ?? null;
 // was measured against them too.
 const sv = lang === 'sv';
 const cites = corpusCitationStats();
-const partyDocs = corpusDocsByParty(meta.hemicycle_order).byParty[code] ?? [];
+// this term's documents: a manifesto belongs to the term it was the plan for
+const partyDocs = (corpusDocsByParty(meta.hemicycle_order).byParty[code] ?? []).filter((s) => {
+  const of = manifestoTermOf(s);
+  return !of || of.id === term;
+});
 const inContext = partyDocs.filter((s) => cites.has(s));
 const alsoPublished = partyDocs.filter((s) => !cites.has(s));
 const partyName = (c: string): string => meta.parties[c.toUpperCase()]?.name ?? c.toUpperCase();
@@ -403,7 +407,7 @@ const num = (n: number) => n.toLocaleString(sv ? 'sv-SE' : 'en-GB');
                     <span class="muted small">{dc.quote ? ' — ' : ''}{dcEn?.princip || dc.princip}</span>
                   )}
                   {/* Only alongside a Swedish quote, exactly as in
-                      `CasePage.astro`. `repair-citations` BLANKS a quote it
+                      `PartyPlanList.astro`. `repair-citations` BLANKS a quote it
                       cannot verify — the whole point being that the site never
                       shows it — but the English was translated before that pass
                       and is still committed. Rendered on its own it puts the

@@ -71,10 +71,14 @@ if (!['haiku', 'sonnet', 'opus'].includes(MODEL) && !MODEL.startsWith('claude-')
   throw new Error(`reservations_batch_workflow: unknown model ${JSON.stringify(MODEL)}`)
 }
 
+// `args.loaderModel` moves the manifest loader too. Left out, it stays where it
+// was. For 2026–2030 every agent of a stage runs on the term's model, the
+// loader included (decided 2026-12-04), so those launches pass both.
+const LOADER = args.loaderModel ?? 'haiku'
 phase('Load')
 const manifest = await agent(
   `Read the file ${args.manifestPath} and return its exact contents as structured output. Do not modify anything.`,
-  { label: 'load-manifest', model: 'haiku', schema: MANIFEST_SCHEMA },
+  { label: 'load-manifest', model: LOADER, schema: MANIFEST_SCHEMA },
 )
 if (!manifest) throw new Error('manifest loader agent returned null — relaunch the workflow')
 if (manifest.items.length !== manifest.n_items) {

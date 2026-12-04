@@ -45,6 +45,7 @@ from aidag.config import (
     PARTIES,
     PARTY_CODES,
     PARTY_PROGRAMS,
+    RENDITION_DIR,
     SND_TXT_URL,
 )
 
@@ -68,8 +69,33 @@ NON_PROSE_ROLES = ("caption", "unreadable")
 _HEADER = re.compile(r"^<!--.*?-->\n", flags=re.S)
 
 
+# The 23 documents full-v4 cites, extracted before list ornaments and run-in
+# heads were read for what they are (`docx.read_lines`, `docx.split_blocks`). Their bytes are pinned by what was built on
+# them: 78,534 committed citations are exact substrings of these files, and the
+# anchors index block ids that are positions in them. A document extracted since
+# — a later election's manifesto, a programme edition adopted after these — is
+# read the revised way. A literal list on purpose: a rule ("the 2022
+# manifestos and whatever PARTY_PROGRAMS holds") would quietly pin the next
+# edition a party adopts.
+PINNED = frozenset({
+    *(f"valmanifest-2022-{c}" for c in ("s", "m", "sd", "c", "v", "kd", "mp", "l")),
+    "partiprogram-s-2013", "partiprogram-s-2025", "partiprogram-m-2021",
+    "partiprogram-sd-2019", "partiprogram-sd-2023", "partiprogram-c-2013",
+    "partiprogram-v-2016", "partiprogram-v-2024", "partiprogram-kd-2015",
+    "partiprogram-kd-2025", "partiprogram-mp-2013", "partiprogram-mp-2025",
+    "partiprogram-l-2021", "partiprogram-l-2023", "partiprogram-l-2025",
+})
+
+
 def manifesto_slugs() -> list[str]:
-    return [f"valmanifest-2022-{code.lower()}" for code in PARTY_CODES]
+    """One manifesto per party and registered term, oldest election first."""
+    from aidag import terms
+
+    return [
+        f"valmanifest-{year}-{code.lower()}"
+        for year in terms.manifesto_years()
+        for code in PARTY_CODES
+    ]
 
 
 def program_slugs() -> list[str]:
@@ -81,13 +107,27 @@ def program_slugs() -> list[str]:
 
 
 def cited_slugs() -> list[str]:
-    """The 23 documents p6 can cite — the exact scope of this extraction."""
+    """Every document p6 can cite — the exact scope of this extraction: eight
+    manifestos per term and each edition of each party's programme."""
     return manifesto_slugs() + program_slugs()
 
 
 def frozen_text(slug: str) -> str:
     """The document as it stood before structured extraction."""
     return (FROZEN_DIR / f"{slug}.txt").read_text(encoding="utf-8").lstrip("﻿")
+
+
+def rendition_text(slug: str) -> str:
+    """The source's own text rendition of a manifesto: what the PDF extraction is
+    measured against, and what the blocks come from where a PDF has no text layer.
+
+    For the 2022 manifestos that is the frozen copy — the same SND /txt bytes the
+    older prompt versions are served. A manifesto first extracted after p6 never
+    had a pre-extraction text, so its rendition is kept under `rendition/`.
+    """
+    if (FROZEN_DIR / f"{slug}.txt").exists():
+        return frozen_text(slug)
+    return (RENDITION_DIR / f"{slug}.txt").read_text(encoding="utf-8").lstrip("\ufeff")
 
 
 def _program_version(slug: str) -> dict | None:
@@ -108,17 +148,17 @@ def provenance(slug: str, source: str) -> str:
     """
     if v := _program_version(slug):
         return f"<!-- {v['title']} | antaget {v['from']} | {v['url']} -->"
-    code = slug.rsplit("-", 1)[-1]
+    _kind, year, code = slug.split("-")
     party = PARTIES[code.upper()]["name"]
     if source == "text":
         # no text layer in the PDF; the blocks come from SND's text rendition
         return (
-            f"<!-- Valmanifest 2022 ({party}) | SND Vivill, textrendition "
-            f"(PDF utan textlager) | {SND_TXT_URL.format(code=code)} -->"
+            f"<!-- Valmanifest {year} ({party}) | SND Vivill, textrendition "
+            f"(PDF utan textlager) | {SND_TXT_URL.format(code=code, year=year)} -->"
         )
     return (
-        f"<!-- Valmanifest 2022 ({party}) | SND Vivill, PDF-rendition | "
-        f"{MANIFESTO_PDF_URL.format(code=code)} -->"
+        f"<!-- Valmanifest {year} ({party}) | SND Vivill, PDF-rendition | "
+        f"{MANIFESTO_PDF_URL.format(code=code, year=year)} -->"
     )
 
 
@@ -149,7 +189,7 @@ def extract_one(slug: str) -> tuple[list[docx.Block], dict]:
     from aidag.fetch_corpus import source_pdf_bytes
 
     try:
-        ex = docx.extract(source_pdf_bytes(slug))
+        ex = docx.extract(source_pdf_bytes(slug), revised=slug not in PINNED)
         return ex.blocks, {
             "source": "pdf",
             "pages": ex.pages,
@@ -168,7 +208,7 @@ def extract_one(slug: str) -> tuple[list[docx.Block], dict]:
 
 
 def blocks_from_frozen(slug: str) -> list[docx.Block]:
-    return docx.blocks_from_text(frozen_text(slug))
+    return docx.blocks_from_text(rendition_text(slug))
 
 
 def prose_words(blocks: list[docx.Block]) -> int:
@@ -183,7 +223,7 @@ def check_equivalence(slug: str, blocks: list[docx.Block]) -> float:
     which is a source problem and not something a text-cleanup pass may paper
     over.
     """
-    before = len(_HEADER.sub("", frozen_text(slug)).split())
+    before = len(_HEADER.sub("", rendition_text(slug)).split())
     after = prose_words(blocks)
     ratio = after / before if before else 0.0
     if abs(ratio - 1.0) > WORD_TOLERANCE:
@@ -201,7 +241,10 @@ def blocks_path(slug: str):
 
 def extract_slug(slug: str) -> dict:
     """Extract one document and write both artifacts. Returns a report row."""
-    if not (FROZEN_DIR / f"{slug}.txt").exists():
+    # Only the pinned documents have pre-p6 bytes to preserve. A document first
+    # extracted since has no such original: its .txt is derived from the blocks
+    # from its first day, and no older run was ever served it.
+    if slug in PINNED and not (FROZEN_DIR / f"{slug}.txt").exists():
         raise FileNotFoundError(
             f"{slug}: no frozen copy at {FROZEN_DIR / f'{slug}.txt'} — the pre-p6 "
             "bytes must be preserved before the corpus file is rewritten"

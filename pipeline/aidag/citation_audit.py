@@ -3,7 +3,7 @@
 `repair-citations` does not only edit quotes — `blocklist.strip_blocked()`
 (`repair.py:134`) **removes** citations. The site pairs English translations with
 Swedish citations **positionally**: `export_site.py:149` hands the translation
-row through untouched and `CasePage.astro` reads `dEn?.citations?.[i]`. So a pass
+row through untouched and `PartyPlanList.astro` reads `dEn?.citations?.[i]`. So a pass
 that shortens one decision's citation list does not raise anything. It renders
 the wrong English quote beside the wrong Swedish one, on a page whose entire
 claim is that the quote is verbatim.

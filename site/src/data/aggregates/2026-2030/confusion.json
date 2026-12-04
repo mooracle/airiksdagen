@@ -1,0 +1,138 @@
+{
+ "S": {
+  "Ja": {
+   "Ja": 8,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  },
+  "Nej": {
+   "Ja": 5,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  },
+  "Avst\u00e5r": {
+   "Ja": 0,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  }
+ },
+ "M": {
+  "Ja": {
+   "Ja": 7,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  },
+  "Nej": {
+   "Ja": 4,
+   "Nej": 2,
+   "Avst\u00e5r": 0
+  },
+  "Avst\u00e5r": {
+   "Ja": 0,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  }
+ },
+ "SD": {
+  "Ja": {
+   "Ja": 8,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  },
+  "Nej": {
+   "Ja": 0,
+   "Nej": 5,
+   "Avst\u00e5r": 0
+  },
+  "Avst\u00e5r": {
+   "Ja": 0,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  }
+ },
+ "C": {
+  "Ja": {
+   "Ja": 6,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  },
+  "Nej": {
+   "Ja": 7,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  },
+  "Avst\u00e5r": {
+   "Ja": 0,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  }
+ },
+ "V": {
+  "Ja": {
+   "Ja": 3,
+   "Nej": 0,
+   "Avst\u00e5r": 1
+  },
+  "Nej": {
+   "Ja": 3,
+   "Nej": 4,
+   "Avst\u00e5r": 2
+  },
+  "Avst\u00e5r": {
+   "Ja": 0,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  }
+ },
+ "KD": {
+  "Ja": {
+   "Ja": 6,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  },
+  "Nej": {
+   "Ja": 5,
+   "Nej": 2,
+   "Avst\u00e5r": 0
+  },
+  "Avst\u00e5r": {
+   "Ja": 0,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  }
+ },
+ "MP": {
+  "Ja": {
+   "Ja": 4,
+   "Nej": 0,
+   "Avst\u00e5r": 1
+  },
+  "Nej": {
+   "Ja": 1,
+   "Nej": 7,
+   "Avst\u00e5r": 0
+  },
+  "Avst\u00e5r": {
+   "Ja": 0,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  }
+ },
+ "L": {
+  "Ja": {
+   "Ja": 4,
+   "Nej": 2,
+   "Avst\u00e5r": 0
+  },
+  "Nej": {
+   "Ja": 7,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  },
+  "Avst\u00e5r": {
+   "Ja": 0,
+   "Nej": 0,
+   "Avst\u00e5r": 0
+  }
+ }
+}

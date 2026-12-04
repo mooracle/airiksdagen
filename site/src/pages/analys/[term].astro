@@ -1,11 +1,12 @@
 ---
 import Analysis from '../../pageviews/Analysis.astro';
-import { termsWithVotes } from '../../lib/votes';
+import { termsWithRates } from '../../lib/votes';
 
-// One page per term that holds analysed votes. A term without any has nothing
-// to compare, so it gets no page rather than an empty one.
+// One page per term with enough analysed votes to compare the parties over
+// (`RATES_FROM`). A term below that gets no page rather than one of shares
+// computed from a handful of votes.
 export function getStaticPaths() {
-  return [...termsWithVotes()].map((term) => ({ params: { term } }));
+  return [...termsWithRates()].map((term) => ({ params: { term } }));
 }
 
 const { term } = Astro.params;

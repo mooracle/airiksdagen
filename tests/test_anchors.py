@@ -1105,17 +1105,27 @@ class TestNavigationParity:
         assert sum(a["blocks"] for a in by_role.values()) == rep["totals"]["blocks"]
         assert sum(a["citations"] for a in by_role.values()) == rep["totals"]["citations"]
 
-    def test_no_flagged_phrase_is_disqualified_and_none_is_proposed(self, rep):
-        """All 6 pass both tests — and none is proposed anyway. `svag` means
-        'supporting but generic', and these quotes are specific; the claim they
-        cannot carry is a commitment, which is what the per-block flag says."""
+    def test_no_flagged_phrase_is_proposed_and_one_is_a_trap(self, rep):
+        """None of the 6 catches a quote it should not — and none is proposed
+        anyway. `svag` means 'supporting but generic', and these quotes are
+        specific; the claim they cannot carry is a commitment, which is what the
+        per-block flag says.
+
+        Five stand in no other document. The sixth did too until the 2026
+        manifestos joined the corpus: KD heads a chapter "STARKARE FAMILJER" in
+        2026, so an entry for its 2022 back-cover label would mark citations of
+        that chapter heading in the next term's run. That is the second test
+        doing what it is for, on a document that did not exist when the first
+        test was passed."""
         cands = anchors.weak_list_candidates(RUN)
         assert len(cands) == 6
         # the matcher really ran against the committed record, so "no false
         # positive" is a measurement rather than an empty scan
         assert sum(c["catches"] for c in cands) == 83
         assert all(c["false_positives"] == 0 for c in cands)
-        assert all(c["other_documents"] == [] for c in cands)
+        assert {c["phrase"]: c["other_documents"] for c in cands if c["other_documents"]} == {
+            "STARKARE FAMILJER": ["valmanifest-2026-kd"]
+        }
         from aidag.blocklist import WEAK_LIST
 
         phrases = {e["phrase"] for e in WEAK_LIST}

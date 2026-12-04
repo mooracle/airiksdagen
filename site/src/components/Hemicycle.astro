@@ -10,7 +10,7 @@
  * 349 inline <title>s made every case page ~40% the same text as every other.
  *
  * The chamber is the real vote and nothing else. The plan-vs-vote comparison
- * lives beside it on each page (the case page's table, the embed's party rows);
+ * lives beside it on each page (the case page's party list, the embed's party rows);
  * the badge row that once sat under the chamber read as a legend for the seats.
  */
 import { hemicycleLayout, VOTE_COLORS } from '../lib/hemicycle';
@@ -22,9 +22,12 @@ interface Props {
   parties: Record<string, PartyInfo>;
   actual: Record<string, ActualPosition>;
   voteLabels: Record<string, string>;
+  /** the four-colour key under the chamber; off where a vote bar beside it
+   *  already names the colours and gives the counts */
+  legend?: boolean;
 }
 
-const { seats, parties, actual, voteLabels } = Astro.props;
+const { seats, parties, actual, voteLabels, legend = true } = Astro.props;
 const layout = hemicycleLayout(seats.length);
 
 // party label arcs: min/max seat index per party (seats are party-contiguous)
@@ -114,11 +117,13 @@ function labelPos(range: { from: number; to: number }) {
   </svg>
 
 
-  <figcaption class="muted">
-    {Object.entries(VOTE_COLORS).map(([v, c]) => (
-      <span class="legend"><span class="swatch" style={`background:${c}`} />{voteLabels[v] ?? v}</span>
-    ))}
-  </figcaption>
+  {legend && (
+    <figcaption class="muted">
+      {Object.entries(VOTE_COLORS).map(([v, c]) => (
+        <span class="legend"><span class="swatch" style={`background:${c}`} />{voteLabels[v] ?? v}</span>
+      ))}
+    </figcaption>
+  )}
 </figure>
 
 <style>

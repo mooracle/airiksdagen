@@ -1,7 +1,7 @@
 """The invariant that has no error path of its own.
 
 English citations are paired with Swedish ones by *position*
-(`export_site.py:149` → `CasePage.astro`'s `dEn?.citations?.[i]`), and
+(`export_site.py:149` → `PartyPlanList.astro`'s `dEn?.citations?.[i]`), and
 `repair-citations` can remove a citation. Nothing in that chain raises: the page
 still renders, every quote in it is real, and the English one beside the Swedish
 one is simply not its translation. So these tests are about a diff being taken at

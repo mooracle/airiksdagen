@@ -10,6 +10,7 @@
  */
 import Base from '../layouts/Base.astro';
 import DecisionList from '../components/DecisionList.astro';
+import NextTerm from '../components/NextTerm.astro';
 import PartyBadge from '../components/PartyBadge.astro';
 import SeatArc from '../components/SeatArc.astro';
 import TermSwitch from '../components/TermSwitch.astro';
@@ -19,7 +20,7 @@ import {
   chamberSeats, formedGovernment, getTerm, governmentsOfTerm, majority, previousTerm,
   roleInTerm, termLabel, type GovernmentSpan,
 } from '../lib/terms';
-import { decisionsOfTerm, margin, votesOfTerm } from '../lib/votes';
+import { analysedVotesOf, decisionsOfTerm, margin, ratesOf, RATES_FROM, votesOfTerm } from '../lib/votes';
 import { topicSlug } from '../lib/topics';
 import { count, dateLong, dateShort, joinList, nfmt, signed } from '../lib/format';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
@@ -82,7 +83,10 @@ const kinds = (['proposition', 'budget', 'skrivelse', 'motion', 'other'] as cons
   .filter((x) => x.n > 0);
 const closest = [...votes].sort((a, b) => margin(a) - margin(b) || (a.datum < b.datum ? 1 : -1)).slice(0, 8);
 const defeats = has ? getAggregate<unknown[]>('gov_defeats', term.id)?.length ?? null : null;
-const gap = has ? getAggregate<{ headline: { n: number; gap: number; gap_rate: number | null } }>('gap', term.id) : null;
+// The share, and the analysis page it links to, exist from RATES_FROM analysed
+// votes. Before that the term says how far the comparison has come, in counts.
+const gap = ratesOf<{ headline: { n: number; gap: number; gap_rate: number | null } }>('gap', term.id);
+const nAnalysed = analysedVotesOf(term.id);
 
 const lede = sv
   ? `Riksdagen som valdes ${dateLong(lang, term.election)}: ${chamberSeats()} mandat, ${parties.length} partier${term.status === 'open' ? ' — den sittande riksdagen' : ''}. Riksmötena ${term.riksmoten[0]}–${term.riksmoten[term.riksmoten.length - 1]}.`
@@ -152,7 +156,7 @@ const lede = sv
           <th class="num">{sv ? 'Mandat' : 'Seats'}</th>
           <th class="barcol" aria-hidden="true"></th>
           {before && <th class="num">{sv ? `Mot ${before.election.slice(0, 4)}` : `vs ${before.election.slice(0, 4)}`}</th>}
-          <th>{sv ? 'Roll' : 'Role'}</th>
+          <th class="rolecol">{sv ? 'Roll' : 'Role'}</th>
         </tr>
       </thead>
       <tbody>
@@ -161,7 +165,13 @@ const lede = sv
           const d = before ? term.seats[p] - (before.seats[p] ?? 0) : null;
           return (
             <tr>
-              <td><a class="pl" href={localePath(lang, `/parti/${p.toLowerCase()}/`)}><PartyBadge code={p} parties={meta.parties} label="name" size={22} /></a></td>
+              <td>
+                <a class="pl" href={localePath(lang, `/parti/${p.toLowerCase()}/`)}><PartyBadge code={p} parties={meta.parties} label="name" size={22} /></a>
+                {/* On a phone the role stands under the name instead of in a column
+                    of its own: five columns were 486px in a 318px card that hides
+                    its overflow, and the role was cut off with no way to reach it. */}
+                {role && <span class="role-under">{t(ROLE[role])}</span>}
+              </td>
               <td class="num"><b>{term.seats[p]}</b></td>
               <td class="barcol" aria-hidden="true"><span class="sbar"><span style={`width:${((term.seats[p] / maxSeats) * 100).toFixed(1)}%;background:${meta.parties[p]?.color}`} /></span></td>
               {before && <td class={`num delta ${d! > 0 ? 'up' : d! < 0 ? 'down' : ''}`}>{signed(d!)}</td>}
@@ -253,6 +263,24 @@ const lede = sv
         </>
       )}
 
+      {!gap && nAnalysed > 0 && (
+        <>
+          <h2 class="rule">{sv ? 'Plan mot röst' : 'Plan against vote'}</h2>
+          <div class="card keyed finding sofar">
+            <p>
+              {sv
+                ? `${nfmt(lang, nAnalysed)} av ${count(lang, votes.length, 'vote')} är jämförda med partiernas planer hittills. Jämförelsen görs en avslutad månad i taget, mot valmanifesten från ${term.manifesto_year} och partiprogrammen, och står på varje voterings egen sida.`
+                : `${nfmt(lang, nAnalysed)} of ${count(lang, votes.length, 'vote')} have been compared with the parties’ plans so far. The comparison is made one closed month at a time, against the ${term.manifesto_year} manifestos and the party programmes, and stands on each vote’s own page.`}
+            </p>
+            <p class="muted">
+              {sv
+                ? `Andelar och jämförelser mellan partierna räknas från ${RATES_FROM} jämförda voteringar. Tidigare än så vilar en procentsats på ett par åtaganden per parti.`
+                : `Shares and comparisons between the parties are computed from ${RATES_FROM} compared votes. Earlier than that, a percentage rests on a couple of commitments per party.`}
+            </p>
+          </div>
+        </>
+      )}
+
       <h2 class="rule">{sv ? 'Senaste besluten' : 'The latest decisions'}</h2>
       <DecisionList lang={lang} decisions={decisions.slice(0, 8)} />
       <p class="more"><a href={`${localePath(lang, '/fall/')}?t=${term.id}`}>{sv ? `Alla ${nfmt(lang, votes.length)} voteringar ${label}` : `All ${nfmt(lang, votes.length)} votes ${label}`} →</a></p>
@@ -260,16 +288,7 @@ const lede = sv
   ) : (
     <>
       <h2 class="rule">{sv ? 'Voteringarna' : 'The votes'}</h2>
-      <div class="card quiet">
-        <p>
-          {sv
-            ? `Mandatperiodens voteringar är inte analyserade ännu. De läggs till löpande, och varje parti mäts då mot valmanifestet det gick till val på ${term.manifesto_year} — inte mot förra mandatperiodens.`
-            : `This term’s votes are not analysed yet. They are added as they come, and each party is then read against the manifesto it stood on in ${term.manifesto_year} — not against last term’s.`}
-        </p>
-        {before && (
-          <p><a href={localePath(lang, `/mandatperiod/${before.id}/`)}>{sv ? `Se riksdagen ${termLabel(before.id)}` : `See the Riksdag ${termLabel(before.id)}`} →</a></p>
-        )}
-      </div>
+      <NextTerm lang={lang} term={term} link="previous" />
     </>
   )}
 
@@ -299,6 +318,7 @@ const lede = sv
     table.seats th.num, table.seats td.num { text-align: right; font-variant-numeric: tabular-nums; }
     table.seats .barcol { width: 30%; }
     table.seats .rolecol { white-space: nowrap; }
+    .role-under { display: none; }
     .sbar { display: block; height: 10px; border-radius: 999px; background: #ebe8df; overflow: hidden; }
     .sbar > span { display: block; height: 100%; border-radius: 999px; }
     .delta.up { color: var(--ja); font-weight: 600; }
@@ -330,6 +350,23 @@ const lede = sv
     .more { margin-top: 1rem; font-weight: 600; }
     .src { font-size: 0.82rem; margin-top: 2.4rem; max-width: none; }
     @media (max-width: 900px) { .top { grid-template-columns: 1fr; } }
+    @media (max-width: 560px) {
+      table.seats .rolecol { display: none; }
+      .role-under { display: block; margin: 0.05rem 0 0 calc(22px + 0.45rem); font-size: 0.8rem; color: var(--muted); }
+      .card.flush > table.compare.seats th:first-child,
+      .card.flush > table.compare.seats td:first-child { padding-left: 0.9rem; }
+      table.seats th.num, table.seats td.num { padding-right: 0.9rem; }
+      .seatcard { overflow-x: auto; }
+    }
+    @media (max-width: 420px) {
+      /* 360px: the longest party name, two number columns and their padding
+         came to 351px in a 318px card. */
+      table.seats { font-size: 0.86rem; }
+      table.seats th, table.seats td { padding-left: 0.3rem; padding-right: 0.3rem; }
+      .card.flush > table.compare.seats th:first-child,
+      .card.flush > table.compare.seats td:first-child { padding-left: 0.75rem; }
+      table.seats th.num, table.seats td.num { padding-right: 0.6rem; }
+    }
     @media (max-width: 640px) {
       table.seats .barcol { display: none; }
       .closest li { grid-template-columns: 4.6rem minmax(0, 1fr); }

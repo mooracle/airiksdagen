@@ -125,10 +125,14 @@ if (!['haiku', 'sonnet', 'opus'].includes(MODEL) && !MODEL.startsWith('claude-')
   throw new Error(`translate_batch_workflow: args.model must be haiku|sonnet|opus or a claude-* id, got ${JSON.stringify(MODEL)}`)
 }
 
+// `args.loaderModel` moves the manifest loader too. Left out, it stays where it
+// was. For 2026–2030 every agent of a stage runs on the term's model, the
+// loader included (decided 2026-12-04), so those launches pass both.
+const LOADER = args.loaderModel ?? 'sonnet'
 phase('Load')
 const manifest = await agent(
   `Read the file ${args.manifestPath} and return its exact contents as structured output. Do not modify anything.`,
-  { label: 'load-manifest', model: 'sonnet', schema: MANIFEST_SCHEMA },
+  { label: 'load-manifest', model: LOADER, schema: MANIFEST_SCHEMA },
 )
 if (!manifest) {
   throw new Error('manifest loader agent returned null (agent error) — nothing was run; relaunch the workflow')
