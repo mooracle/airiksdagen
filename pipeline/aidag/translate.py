@@ -142,7 +142,7 @@ def withhold_unverified(tr: dict | None, citations: list[dict]) -> dict | None:
     back into the record in the other language, in machine-readable form.
 
     Positional, because that is how the pairing works throughout
-    (`CasePage.astro` reads `dEn?.citations?.[i]`); the `princip` label is kept,
+    (`PartyPlanList.astro` reads `dEn?.citations?.[i]`); the `princip` label is kept,
     since it is the model's own summary and never claimed to be verbatim.
 
     Lives here rather than in `export_site` because there are TWO exports that

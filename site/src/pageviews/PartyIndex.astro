@@ -15,12 +15,14 @@ import {
   getMeta,
   getAggregate,
   listCorpusDocs,
+  citationIndexTerm,
   corpusDocsByParty,
+  manifestoTermOf,
   corpusCitationStats,
 } from '../lib/data';
 import { docTitle } from '../lib/doctext';
 import { currentTerm, formedGovernment, listTermsNewestFirst, previousTerm, roleInTerm, termLabel } from '../lib/terms';
-import { termsWithVotes } from '../lib/votes';
+import { termsWithRates } from '../lib/votes';
 import { dateLong, joinList, signed } from '../lib/format';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
@@ -36,7 +38,8 @@ const order = meta.hemicycle_order;
  * headlined different measurements of the same party. */
 // Two different things on each card, kept visibly apart. The party's standing
 // is NOW — seats and role in the sitting Riksdag, from the registry. The figure
-// is a TERM's: the newest one with analysed votes, named beside the number.
+// is a TERM's: the newest one with enough analysed votes to print a share
+// (`RATES_FROM`), named beside the number.
 // They are usually different terms for the first months after an election, and
 // a card that ran them together would put last term's figure under this term's
 // government.
@@ -44,7 +47,7 @@ const now = currentTerm();
 const before = previousTerm(now);
 const govNow = formedGovernment(now);
 const ROLE = { government: 'role.government', support: 'role.support', opposition: 'role.opposition' } as const;
-const analysed = termsWithVotes();
+const analysed = termsWithRates();
 const figTerm = listTermsNewestFirst().find((x) => analysed.has(x.id))?.id ?? now.id;
 const gap = getAggregate<{
   per_party: Record<string, { explicit: { n: number; gap: number; gap_rate: number | null } }>;
@@ -74,6 +77,11 @@ const hasGap = order.some((c) => gap?.per_party?.[c]?.explicit?.gap_rate != null
  *  together behind one disclosure. Listed inline they were half the rows and
  *  every one of them said "ej i underlaget". */
 const isCited = (slug: string) => cites.has(slug);
+/** A term's manifesto the citation index does not cover yet: the plan of the
+ *  sitting Riksdag for its first months. It belongs on the party's card, with
+ *  the term it is the plan for where the others carry a count. */
+const planOf = (slug: string) => (isCited(slug) ? null : manifestoTermOf(slug));
+const indexTerm = citationIndexTerm();
 const citedTotal = {
   docs: cites.size,
   lines: [...cites.values()].reduce((n, c) => n + c.lines, 0),
@@ -171,7 +179,7 @@ const citedTotal = {
           lutat sig mot det. Öppna ett dokument så står citaten i marginalen, med de
           voteringar som åberopat just den raden — och om partiet sedan röstade med sin
           egen plan eller emot den. Sammanlagt {num(citedTotal.lines)} rader i
-          {' '}{citedTotal.docs} dokument.
+          {' '}{citedTotal.docs} dokument{indexTerm && `, räknat på voteringarna ${termLabel(indexTerm.id)}`}.
         </Fragment>
       ) : (
         <Fragment>
@@ -180,18 +188,31 @@ const citedTotal = {
           Open a document and the citations sit in the margin, each listing the votes
           that invoked that line — and whether the party then voted with its own plan or
           against it. {num(citedTotal.lines)} lines across {citedTotal.docs} documents in
-          total.
+          total{indexTerm && `, counted over the votes of ${termLabel(indexTerm.id)}`}.
         </Fragment>
       )}
     </p>
   )}
 
   <div class="dgrid">
-    {order.filter((code) => byParty[code].some(isCited)).map((code) => (
+    {order.filter((code) => byParty[code].some((s) => isCited(s) || planOf(s))).map((code) => (
       <div class="card dcard" style={`--pc:${meta.parties[code]?.color ?? 'var(--muted)'}`}>
         <PartyBadge code={code} parties={meta.parties} label="name" size={22} />
         <ul>
-          {byParty[code].filter(isCited).map((slug) => {
+          {byParty[code].filter((s) => isCited(s) || planOf(s)).map((slug) => {
+            const plan = planOf(slug);
+            if (plan) {
+              return (
+                <li>
+                  <a href={dokPath(slug)}>{docLabel(slug).split(' — ')[0]}</a>
+                  <span class="dstat" title={sv
+                    ? `Planen partiet mäts mot ${termLabel(plan.id)}. Citaten ur den räknas inte här ännu.`
+                    : `The plan the party is read against in ${termLabel(plan.id)}. Its citations are not counted here yet.`}>
+                    {sv ? `plan ${termLabel(plan.id)}` : `plan ${termLabel(plan.id)}`}
+                  </span>
+                </li>
+              );
+            }
             const c = cites.get(slug)!;
             return (
               <li>
@@ -212,7 +233,7 @@ const citedTotal = {
   {/* Everything no citation reaches, in one place rather than salted through
       eight cards. Kept reachable because the note above says it is. */}
   {(() => {
-    const rest = [...order.flatMap((c) => byParty[c]), ...shared].filter((s2) => !isCited(s2));
+    const rest = [...order.flatMap((c) => byParty[c]), ...shared].filter((s2) => !isCited(s2) && !planOf(s2));
     return rest.length > 0 && (
       <details class="uncited">
         <summary>{t('docs.uncited').replace('{n}', String(rest.length))}</summary>

@@ -8,9 +8,9 @@
  */
 import Base from '../layouts/Base.astro';
 import PartyBadge from '../components/PartyBadge.astro';
-import { getMeta, getAggregate } from '../lib/data';
+import { getMeta } from '../lib/data';
 import { formedGovernment, listTermsNewestFirst, seatsOf, termLabel } from '../lib/terms';
-import { decisionsOfTerm, votesOfTerm } from '../lib/votes';
+import { analysedVotesOf, decisionsOfTerm, ratesOf, votesOfTerm } from '../lib/votes';
 import { dateLong, joinList, nfmt } from '../lib/format';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
@@ -26,7 +26,9 @@ const terms = listTermsNewestFirst().map((term) => {
     gov: formedGovernment(term),
     votes,
     decisions: decisionsOfTerm(term.id).length,
-    gap: votes ? getAggregate<{ headline: { n: number; gap_rate: number | null } }>('gap', term.id)?.headline ?? null : null,
+    // a share only from RATES_FROM analysed votes; before that, how many are compared
+    gap: ratesOf<{ headline: { n: number; gap_rate: number | null } }>('gap', term.id)?.headline ?? null,
+    analysed: analysedVotesOf(term.id),
   };
 });
 const lede = sv
@@ -40,7 +42,7 @@ const lede = sv
   <p class="lede">{lede}</p>
 
   <div class="tlist">
-    {terms.map(({ term, gov, votes, decisions, gap }) => (
+    {terms.map(({ term, gov, votes, decisions, gap, analysed }) => (
       <a class="card tcard" href={localePath(lang, `/mandatperiod/${term.id}/`)}>
         <p class="t-head">
           <span class="t-name">{termLabel(term.id)}</span>
@@ -61,12 +63,14 @@ const lede = sv
           <p class="t-nums">
             <span><b>{nfmt(lang, decisions)}</b> {sv ? 'beslut' : 'decisions'}</span>
             <span><b>{nfmt(lang, votes)}</b> {sv ? 'voteringar' : 'votes'}</span>
-            {gap?.gap_rate != null && (
+            {gap?.gap_rate != null ? (
               <span title={t('home.gapHeadline')}><b>{(gap.gap_rate * 100).toFixed(0)}%</b> {sv ? 'brutna uttryckliga åtaganden' : 'explicit commitments broken'}</span>
+            ) : analysed > 0 && (
+              <span><b>{nfmt(lang, analysed)}</b> {sv ? 'jämförda med partiernas planer' : 'compared with the parties’ plans'}</span>
             )}
           </p>
         ) : (
-          <p class="t-nums muted">{t('term.noVotes')}</p>
+          <p class="t-nums muted">{t('term.votesNext')}</p>
         )}
         <span class="cta">{sv ? 'Öppna mandatperioden' : 'Open the term'} →</span>
       </a>

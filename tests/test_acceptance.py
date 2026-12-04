@@ -387,21 +387,22 @@ class TestTheWorstFormattedDocuments:
 
 
 class TestEveryDocumentIsPublished:
-    """Criterion 7's data half — 40 documents exported, 23 with blocks.
+    """Criterion 7's data half — 48 documents exported, 31 with blocks: the 40
+    of the closed term (23 extracted) and the eight 2026 manifestos.
 
-    That the 40 then *render* is asserted in `site/tests/corpus.test.mjs`, which
+    That the 48 then *render* is asserted in `site/tests/corpus.test.mjs`, which
     can call the renderer; this pins the split it counts against. That the
     exported text is `normalize()` output — the same string agents read and
     `verify simulate` checks — is
     `test_corpus.py::TestSiteCorpusMatchesWhatAgentsRead`.
     """
 
-    def test_forty_documents_reach_the_site(self):
+    def test_every_document_reaches_the_site(self):
         exported = _skip_unless(SITE_DATA_DIR / "corpus", "uv run aidag export-site")
         served = sorted(p.stem for p in exported.glob("*.txt"))
-        assert len(served) == 40, served
+        assert len(served) == 48, served
         with_blocks = sorted(p.stem for p in (exported / "blocks").glob("*.json"))
-        assert len(with_blocks) == 23
+        assert len(with_blocks) == 31
         assert set(with_blocks) <= set(served)
         # the 17 keeping the flat extraction: 16 budgetmotioner + Tidöavtalet
         rest = sorted(set(served) - set(with_blocks))

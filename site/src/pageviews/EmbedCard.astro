@@ -11,6 +11,11 @@
  *   long   + the chamber, and per party the decisive quote from its own programme,
  *          deep-linked to that exact line, with its evidence tier
  *
+ * A vote without a comparison — the sitting term's, until its month has closed,
+ * and the few that can never be compared — is a card of how the parties voted,
+ * with one line saying which of the two it is. It used to keep the plan heading
+ * and print "No AI stance" under it.
+ *
  * An embed is read away from the site that explains it, so the footer says what
  * "the plan" is on every widget: an AI reading of the party's own documents, with
  * verbatim quotes, not a prediction.
@@ -19,6 +24,7 @@ import Hemicycle from '../components/Hemicycle.astro';
 import PartyBadge from '../components/PartyBadge.astro';
 import { getMeta, citationDocSlug, quoteFragment, type CaseData } from '../lib/data';
 import { termOfRm } from '../lib/terms';
+import { noComparison } from '../lib/votes';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
 interface Props { lang: Lang; caseData: CaseData }
@@ -47,6 +53,22 @@ const fill = (key: 'embed.adopted' | 'embed.rejected' | 'embed.tied', a: number,
 const outcome = ja > nej ? fill('embed.adopted', ja, nej) : nej > ja ? fill('embed.rejected', nej, ja) : fill('embed.tied', ja, nej);
 
 const partyOrder = meta.hemicycle_order.filter((p) => c.ai[p]);
+const anyAi = partyOrder.length > 0;
+const voted = meta.hemicycle_order.filter((p) => c.actual[p]);
+const why = anyAi ? null : noComparison(c.votering_id, c.rm);
+const whyNot = why === 'pending'
+  ? (sv
+    ? 'Jämförelsen med partiernas valmanifest och partiprogram görs en avslutad månad i taget och är inte gjord för den här voteringen ännu.'
+    : 'The comparison with the parties’ manifestos and programmes is made one closed month at a time and has not been made for this vote yet.')
+  : why === 'no_nej_side'
+    ? (sv
+      ? 'Voteringen jämförs inte med partiernas planer: den hade inget motförslag.'
+      : 'This vote is not compared with the parties’ plans: it had no counter-proposal.')
+    : why === 'contradictory_bundle'
+      ? (sv
+        ? 'Voteringen jämförs inte med partiernas planer: den avgjorde många motionsförslag på en gång, i olika riktningar.'
+        : 'This vote is not compared with the parties’ plans: it settled many motion proposals at once, pointing in different directions.')
+      : (sv ? 'Voteringen är inte jämförd med partiernas planer.' : 'This vote has not been compared with the parties’ plans.');
 // the manifesto the plan was read from is the vote's term's, not a fixed year
 const manifestoYear = termOfRm(c.rm).manifesto_year;
 const docLabel: Record<string, string> = {
@@ -66,7 +88,7 @@ function decisive(code: string) {
   return {
     quote: cit.quote,
     princip: en?.princip || cit.princip || '',
-    // English only beside the Swedish it translates (see CasePage: a blanked
+    // English only beside the Swedish it translates (see PartyPlanList: a blanked
     // quote's committed translation must never stand on its own)
     gloss: en?.quote || null,
     href: slug ? `${abs(`/dokument/${slug}/`)}#:~:text=${quoteFragment(cit.quote)}` : null,
@@ -104,9 +126,19 @@ function decisive(code: string) {
         <Hemicycle seats={c.seats} parties={meta.parties} actual={c.actual} voteLabels={voteLabels} />
       </div>
 
-      <h2 class="head">{t('hemi.aiHead')}</h2>
-      {partyOrder.length === 0 ? (
-        <p class="none">{t('browser.noAi')}</p>
+      <h2 class="head">{anyAi ? t('hemi.aiHead') : sv ? 'Så röstade partierna' : 'How the parties voted'}</h2>
+      {!anyAi ? (
+        <ul class="parties votes">
+          {voted.map((code) => (
+            <li id={code} class="p">
+              <div class="prow">
+                <PartyBadge code={code} parties={meta.parties} size={20} />
+                <span class="pname long-only">{meta.parties[code]?.name ?? code}</span>
+                <span class="vs"><span class="votechip" data-v={c.actual[code].position}>{voteLabels[c.actual[code].position]}</span></span>
+              </div>
+            </li>
+          ))}
+        </ul>
       ) : (
         <>
           <p class="key short-only">
@@ -161,7 +193,7 @@ function decisive(code: string) {
       )}
 
       <p class="foot">
-        {t('embed.foot')}{' '}
+        {anyAi ? t('embed.foot') : whyNot}{' '}
         <a class="open" href={caseUrl} target="_blank" rel="noopener">{t('case.open')} →</a>
         <span class="brand"> · <a href={abs('/')} target="_blank" rel="noopener">airiksdagen.se</a></span>
       </p>
@@ -198,7 +230,6 @@ function decisive(code: string) {
       .flipnote { font-weight: 600; color: #8a5a00; cursor: help; }
       .chamber { margin: 8px auto 0; max-width: 460px; }
       .head { font-size: 0.92rem; margin: 12px 0 6px; }
-      .none { color: var(--muted); }
       .muted { color: var(--muted); }
       .key { margin: 0 0 6px; font-size: 0.75rem; color: var(--muted); }
       .tag {
@@ -218,6 +249,9 @@ function decisive(code: string) {
       .mismatch { color: #c0322c; font-weight: 700; }
       .srtext { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       .parties { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+      /* votes only, no plan and no quote: eight short rows read better as two columns */
+      .parties.votes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      @media (max-width: 420px) { .parties.votes { grid-template-columns: minmax(0, 1fr); } }
       .p { border: 1px solid #ece8de; border-radius: 6px; padding: 5px 8px; }
       /* gold, not red: a divergence is the signal the site exists to show, not an error */
       .p.diverges { border-color: #e2c079; background: #fdf8ec; }

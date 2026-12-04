@@ -77,6 +77,17 @@ class Term:
     # for an open term, the day its facts were last checked against the sources
     as_of: str | None = None
     sources: tuple[str, ...] = ()
+    # The reader of the term's run: the model the plan-vs-vote agents run on and
+    # their effort. A pinned id, never a tier alias. One model reads a term from
+    # its first vote to its last — "the latest Opus" is another model before a
+    # four-year term is over, and a model released later may have been trained
+    # on votes the run has already decided. None until a run exists.
+    # From 2026–2030 on it is also the model of every other stage of the term —
+    # reservation summaries, casemeta, translations, the "what the vote decides"
+    # cards, the stance recheck. For 2022–2026 those were made by other models
+    # (claude-haiku-4-5, claude-sonnet-5, claude-sonnet-5-5); each record says.
+    model: str | None = None
+    effort: str | None = None
 
 
 # Date-ordered. One list for all terms, because a government does not respect
@@ -125,6 +136,8 @@ TERMS: tuple[Term, ...] = (
         seats={"S": 107, "SD": 73, "M": 68, "V": 24, "C": 24, "KD": 19, "MP": 18, "L": 16},
         manifesto_year=2022,
         run_id="full-v4",
+        model="claude-opus-5",
+        effort="high",
         status="closed",
         sources=(
             "https://data.riksdagen.se/votering/ (2022/23:1017-1, statsministeromröstning)",
@@ -136,9 +149,18 @@ TERMS: tuple[Term, ...] = (
         riksmoten=("2026/27", "2027/28", "2028/29", "2029/30"),
         seats={"S": 99, "M": 70, "SD": 62, "V": 30, "C": 25, "KD": 22, "MP": 22, "L": 19},
         manifesto_year=2026,
-        run_id=None,
+        # The same prompt as full-v4 (p6) and the same effort, on the Opus that
+        # was current when the term opened. Decided 2026-12-04, before the run
+        # held one decision. 2022–2026 was read by claude-opus-5, so a difference
+        # between the two terms is the parties *and* the reader until part of
+        # the older term has been read again by this model. Opus 5.5's own
+        # default effort is `medium`; `high` is what full-v4 ran at and has not
+        # been measured again on this model.
+        run_id="term2026-v1",
+        model="claude-opus-5-5",
+        effort="high",
         status="open",
-        as_of="2026-12-01",
+        as_of="2026-12-03",
         sources=(
             "https://data.riksdagen.se/votering/ (2026/27:1130-1, statsministeromröstning)",
             "https://sv.wikipedia.org/wiki/Regeringsbildningen_i_Sverige_efter_valet_2026",
@@ -171,6 +193,25 @@ def term_of_rm(rm: str) -> Term:
     raise KeyError(f"riksmöte {rm!r} belongs to no registered term")
 
 
+def term_on(datum: str) -> Term:
+    """The term a vote cast on `datum` belongs to: the latest election on or
+    before it.
+
+    A vote belongs to a term by its riksmöte, and `term_of_rm` is the rule. This
+    is for the callers that hold a citation and a date but no riksmöte. The two
+    agree on every vote there is, because the outgoing Riksdag does not sit
+    between election day and the opening of the new one —
+    `tests/test_terms.py` holds every case to that.
+    """
+    held = [t for t in TERMS if t.election <= datum]
+    return held[-1] if held else TERMS[0]
+
+
+def manifesto_years() -> tuple[int, ...]:
+    """The election years whose manifestos the corpus holds, oldest first."""
+    return tuple(t.manifesto_year for t in TERMS)
+
+
 def term_of_run(run_id: str | None) -> Term:
     """The term a run publishes. A run that no term names (mock-v1, the older
     full-v1…v3, an AI-less export) reads the default term: every one of them was
@@ -179,6 +220,18 @@ def term_of_run(run_id: str | None) -> Term:
         if run_id is not None and t.run_id == run_id:
             return t
     return term(DEFAULT_TERM)
+
+
+def reader_of_run(run_id: str | None) -> tuple[str, str | None] | None:
+    """(model, effort) of a run some term registers; None for any other run.
+
+    The one place a command learns which model a term's agents run on — the
+    workflow line `agent-prepare` prints, the model `agent-ingest` books and the
+    one `verify simulate` holds every stored decision to all come from here."""
+    for t in TERMS:
+        if run_id is not None and t.run_id == run_id and t.model:
+            return t.model, t.effort
+    return None
 
 
 def current_term() -> Term:
@@ -198,6 +251,14 @@ def government_at(datum: str) -> Government:
 def is_caretaker(datum: str) -> bool:
     g = government_at(datum)
     return g.caretaker_from is not None and datum >= g.caretaker_from
+
+
+def roles_over(party: str, dates) -> str:
+    """One word for a party's role across a set of vote dates: the role itself
+    where it never changed, 'mixed' where it did. A label for a table of several
+    votes — the role of any single vote is `role_at`."""
+    roles = {role_at(party, d) for d in dates}
+    return roles.pop() if len(roles) == 1 else "mixed"
 
 
 def role_at(party: str, datum: str) -> str:
@@ -255,6 +316,8 @@ def as_site_json(today: str | None = None) -> dict:
                 "seats": t.seats,
                 "manifesto_year": t.manifesto_year,
                 "run_id": t.run_id,
+                "model": t.model,
+                "effort": t.effort,
                 "status": t.status,
                 "as_of": t.as_of,
                 "sources": list(t.sources),

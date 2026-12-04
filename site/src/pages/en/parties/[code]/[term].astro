@@ -1,12 +1,12 @@
 ---
 import PartyPage from '../../../../pageviews/PartyPage.astro';
 import { getMeta } from '../../../../lib/data';
-import { termsWithVotes } from '../../../../lib/votes';
+import { termsWithRates } from '../../../../lib/votes';
 
-// A party's full record exists per term, and only for terms with analysed
-// votes: the record is the comparison, and there is nothing to compare before.
+// A party's full record exists per term, and only for terms with enough
+// analysed votes to print a share (`RATES_FROM`): the record is the comparison.
 export function getStaticPaths() {
-  const terms = [...termsWithVotes()];
+  const terms = [...termsWithRates()];
   return Object.keys(getMeta().parties).flatMap((code) =>
     terms.map((term) => ({ params: { code: code.toLowerCase(), term }, props: { partyCode: code } })),
   );

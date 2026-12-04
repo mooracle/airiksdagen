@@ -17,7 +17,10 @@
  *
  * One pass over src/data/cases/ (132 MB), memoised for the whole build.
  */
-import { getCase, getDecisionDocs, getIndex, type DecisionDocs, type IndexRow } from './data';
+import {
+  getAggregate, getCase, getDecisionDocs, getIndex, getUncompared,
+  type DecisionDocs, type IndexRow, type UncomparedReason,
+} from './data';
 import { termOfRm } from './terms';
 
 export interface Bi { sv: string; en: string }
@@ -216,6 +219,72 @@ export const decisionsOfTerm = (term: string): Decision[] => getDecisions().filt
  *  every page that lists terms has to tell the two apart. */
 export function termsWithVotes(): Set<string> {
   return new Set(getVotes().map((v) => v.term));
+}
+
+/** How many of a term's votes have been read against the parties' plans. The
+ *  sitting term is analysed one closed month at a time, so its votes are on the
+ *  site before their analysis is, and the newest month never has one. */
+export const analysedVotesOf = (term: string): number => votesOfTerm(term).filter((v) => v.hasAi).length;
+
+/**
+ * Analysed votes a term needs before the site prints a share or a ranking for it.
+ *
+ * Below it a party's figure is a handful of votes: in 2022–2026 one vote in
+ * eight gave a party an explicit commitment to be held to, so 200 votes are
+ * about 25 commitments per party and one vote moves its share by four points —
+ * at the 14 votes of a first month it is two commitments, and "50%" would be
+ * one of them. Until then a page says how many votes are compared and every
+ * vote stands with its own comparison; no share and no tally of commitments
+ * ("2 of 3" is the same claim as "67%", on the same two decisions — see
+ * PartyHub.astro). It is the same number at which the
+ * sitting term becomes the one a term-less page opens on (`default` in
+ * `aidag/terms.py`), so the site changes its mind about a term once.
+ */
+export const RATES_FROM = 200;
+
+/** Terms with enough analysed votes for shares and rankings: the comparative
+ *  analysis and a party's full record exist for these and no others. */
+export function termsWithRates(): Set<string> {
+  return new Set([...termsWithVotes()].filter((term) => analysedVotesOf(term) >= RATES_FROM));
+}
+
+/**
+ * Why a vote that no party has a decision on has none.
+ *
+ * Three different facts, and the vote page used to state the first for all of
+ * them, a closed term's votes included: the vote is waiting for its month
+ * (`pending` — a sitting term is compared a closed month at a time); it will
+ * never be compared, because it had no counter-proposal for a plan to be for
+ * or against (`no_nej_side`) or settled many motion demands at once, in
+ * different directions (`contradictory_bundle`) — the pipeline lists those in
+ * `index/uncompared.json`; or neither, in a closed term, where nothing is
+ * promised (`none`). The vote page and the embeddable card both ask here, so
+ * they cannot say different things about one vote.
+ */
+export type NoComparison = UncomparedReason | 'pending' | 'none';
+let uncompared: Record<string, UncomparedReason> | null = null;
+export function noComparison(id: string, rm: string): NoComparison {
+  uncompared ??= getUncompared();
+  return uncompared[id] ?? (termOfRm(rm).status === 'open' ? 'pending' : 'none');
+}
+
+/**
+ * A term's aggregate, for a page that prints a share from it — null until the
+ * term has `RATES_FROM` analysed votes.
+ *
+ * The file is there from the first analysed month (`aidag aggregate` writes it
+ * with whatever the run holds), so "is there a file" is not the question. The
+ * pages that exist for every term with votes — a topic, the term itself, the
+ * list of terms — read `getAggregate` directly and so printed "33%" for one
+ * vote in three and "20% of explicit commitments broken" for two in ten, the
+ * day the first month of 2026–2030 was exported, each beside a link to an
+ * analysis page that is not built below the same floor. The party page read
+ * the same file for a tally in place of the share ("2 of 3 explicit
+ * commitments") and reads through here now too. The site suite lists the pages
+ * held to this and the one aggregate they may read as it stands.
+ */
+export function ratesOf<T>(name: string, term: string): T | null {
+  return termsWithRates().has(term) ? getAggregate<T>(name, term) : null;
 }
 
 /** Parties whose plan pointed the other way in any vote of the decision,

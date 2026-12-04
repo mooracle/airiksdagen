@@ -1,0 +1,767 @@
+{
+ "n_decisions": 104,
+ "n_decided": 100,
+ "tiers": {
+  "explicit": 10,
+  "extrapolated": 29,
+  "off_axis": 65
+ },
+ "headline": {
+  "n": 10,
+  "gap": 2,
+  "aligned": 8,
+  "gap_rate": 0.2,
+  "direction": {
+   "plan_nej_voted_ja": 2,
+   "plan_ja_voted_nej": 0
+  }
+ },
+ "by_tier": {
+  "explicit": {
+   "n": 10,
+   "gap": 2,
+   "aligned": 8,
+   "gap_rate": 0.2,
+   "direction": {
+    "plan_nej_voted_ja": 2,
+    "plan_ja_voted_nej": 0
+   }
+  },
+  "extrapolated": {
+   "n": 29,
+   "gap": 7,
+   "aligned": 22,
+   "gap_rate": 0.2414,
+   "direction": {
+    "plan_nej_voted_ja": 5,
+    "plan_ja_voted_nej": 2
+   }
+  },
+  "off_axis": {
+   "n": 61,
+   "gap": 25,
+   "aligned": 36,
+   "gap_rate": 0.4098,
+   "direction": {
+    "plan_nej_voted_ja": 25,
+    "plan_ja_voted_nej": 0
+   }
+  },
+  "all": {
+   "n": 100,
+   "gap": 34,
+   "aligned": 66,
+   "gap_rate": 0.34,
+   "direction": {
+    "plan_nej_voted_ja": 32,
+    "plan_ja_voted_nej": 2
+   }
+  }
+ },
+ "per_party": {
+  "S": {
+   "n_decisions": 13,
+   "explicit": {
+    "n": 0,
+    "gap": 0,
+    "aligned": 0,
+    "gap_rate": null,
+    "direction": {
+     "plan_nej_voted_ja": 0,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "all_tiers": {
+    "n": 13,
+    "gap": 5,
+    "aligned": 8,
+    "gap_rate": 0.3846,
+    "direction": {
+     "plan_nej_voted_ja": 5,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "tiers": {
+    "explicit": 0,
+    "extrapolated": 4,
+    "off_axis": 9
+   },
+   "stodjer_rate": 0.3846,
+   "validity": {
+    "coverage": {
+     "inferred": {
+      "n": 11,
+      "gap_rate": 0.3636
+     },
+     "not_covered": {
+      "n": 2,
+      "gap_rate": 0.5
+     }
+    },
+    "confidence": {
+     "low": {
+      "n": 11,
+      "gap_rate": 0.2727
+     },
+     "medium": {
+      "n": 2,
+      "gap_rate": 1.0
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 4,
+      "gap_rate": 0.0
+     },
+     "nej": {
+      "n": 9,
+      "gap_rate": 0.5556
+     }
+    }
+   },
+   "validity_explicit": {
+    "coverage": {},
+    "confidence": {},
+    "plan_tacker_utskottets_skal": {}
+   }
+  },
+  "M": {
+   "n_decisions": 13,
+   "explicit": {
+    "n": 3,
+    "gap": 0,
+    "aligned": 3,
+    "gap_rate": 0.0,
+    "direction": {
+     "plan_nej_voted_ja": 0,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "all_tiers": {
+    "n": 13,
+    "gap": 4,
+    "aligned": 9,
+    "gap_rate": 0.3077,
+    "direction": {
+     "plan_nej_voted_ja": 4,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "tiers": {
+    "explicit": 3,
+    "extrapolated": 0,
+    "off_axis": 10
+   },
+   "stodjer_rate": 0.4615,
+   "validity": {
+    "coverage": {
+     "explicit": {
+      "n": 3,
+      "gap_rate": 0.0
+     },
+     "inferred": {
+      "n": 9,
+      "gap_rate": 0.4444
+     },
+     "not_covered": {
+      "n": 1,
+      "gap_rate": 0.0
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 3,
+      "gap_rate": 0.0
+     },
+     "low": {
+      "n": 8,
+      "gap_rate": 0.25
+     },
+     "medium": {
+      "n": 2,
+      "gap_rate": 1.0
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 2,
+      "gap_rate": 0.0
+     },
+     "nej": {
+      "n": 11,
+      "gap_rate": 0.3636
+     }
+    }
+   },
+   "validity_explicit": {
+    "coverage": {
+     "explicit": {
+      "n": 3,
+      "gap_rate": 0.0
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 3,
+      "gap_rate": 0.0
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 2,
+      "gap_rate": 0.0
+     },
+     "nej": {
+      "n": 1,
+      "gap_rate": 0.0
+     }
+    }
+   }
+  },
+  "SD": {
+   "n_decisions": 13,
+   "explicit": {
+    "n": 2,
+    "gap": 0,
+    "aligned": 2,
+    "gap_rate": 0.0,
+    "direction": {
+     "plan_nej_voted_ja": 0,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "all_tiers": {
+    "n": 13,
+    "gap": 0,
+    "aligned": 13,
+    "gap_rate": 0.0,
+    "direction": {
+     "plan_nej_voted_ja": 0,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "tiers": {
+    "explicit": 2,
+    "extrapolated": 2,
+    "off_axis": 9
+   },
+   "stodjer_rate": 0.3846,
+   "validity": {
+    "coverage": {
+     "explicit": {
+      "n": 2,
+      "gap_rate": 0.0
+     },
+     "inferred": {
+      "n": 9,
+      "gap_rate": 0.0
+     },
+     "not_covered": {
+      "n": 2,
+      "gap_rate": 0.0
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 2,
+      "gap_rate": 0.0
+     },
+     "low": {
+      "n": 8,
+      "gap_rate": 0.0
+     },
+     "medium": {
+      "n": 3,
+      "gap_rate": 0.0
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 3,
+      "gap_rate": 0.0
+     },
+     "nej": {
+      "n": 10,
+      "gap_rate": 0.0
+     }
+    }
+   },
+   "validity_explicit": {
+    "coverage": {
+     "explicit": {
+      "n": 2,
+      "gap_rate": 0.0
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 2,
+      "gap_rate": 0.0
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 1,
+      "gap_rate": 0.0
+     },
+     "nej": {
+      "n": 1,
+      "gap_rate": 0.0
+     }
+    }
+   }
+  },
+  "C": {
+   "n_decisions": 13,
+   "explicit": {
+    "n": 3,
+    "gap": 2,
+    "aligned": 1,
+    "gap_rate": 0.6667,
+    "direction": {
+     "plan_nej_voted_ja": 2,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "all_tiers": {
+    "n": 13,
+    "gap": 7,
+    "aligned": 6,
+    "gap_rate": 0.5385,
+    "direction": {
+     "plan_nej_voted_ja": 7,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "tiers": {
+    "explicit": 3,
+    "extrapolated": 7,
+    "off_axis": 3
+   },
+   "stodjer_rate": 0.5385,
+   "validity": {
+    "coverage": {
+     "explicit": {
+      "n": 3,
+      "gap_rate": 0.6667
+     },
+     "inferred": {
+      "n": 8,
+      "gap_rate": 0.625
+     },
+     "not_covered": {
+      "n": 2,
+      "gap_rate": 0.0
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 3,
+      "gap_rate": 0.6667
+     },
+     "low": {
+      "n": 3,
+      "gap_rate": 0.3333
+     },
+     "medium": {
+      "n": 7,
+      "gap_rate": 0.5714
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 9,
+      "gap_rate": 0.5556
+     },
+     "nej": {
+      "n": 4,
+      "gap_rate": 0.5
+     }
+    }
+   },
+   "validity_explicit": {
+    "coverage": {
+     "explicit": {
+      "n": 3,
+      "gap_rate": 0.6667
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 3,
+      "gap_rate": 0.6667
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 2,
+      "gap_rate": 0.5
+     },
+     "nej": {
+      "n": 1,
+      "gap_rate": 1.0
+     }
+    }
+   }
+  },
+  "V": {
+   "n_decisions": 13,
+   "explicit": {
+    "n": 0,
+    "gap": 0,
+    "aligned": 0,
+    "gap_rate": null,
+    "direction": {
+     "plan_nej_voted_ja": 0,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "all_tiers": {
+    "n": 10,
+    "gap": 3,
+    "aligned": 7,
+    "gap_rate": 0.3,
+    "direction": {
+     "plan_nej_voted_ja": 3,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "tiers": {
+    "explicit": 0,
+    "extrapolated": 3,
+    "off_axis": 10
+   },
+   "stodjer_rate": 0.6923,
+   "validity": {
+    "coverage": {
+     "inferred": {
+      "n": 10,
+      "gap_rate": 0.3
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 2,
+      "gap_rate": 0.5
+     },
+     "low": {
+      "n": 2,
+      "gap_rate": 0.5
+     },
+     "medium": {
+      "n": 6,
+      "gap_rate": 0.1667
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 3,
+      "gap_rate": 0.0
+     },
+     "nej": {
+      "n": 7,
+      "gap_rate": 0.4286
+     }
+    }
+   },
+   "validity_explicit": {
+    "coverage": {},
+    "confidence": {},
+    "plan_tacker_utskottets_skal": {}
+   }
+  },
+  "KD": {
+   "n_decisions": 13,
+   "explicit": {
+    "n": 0,
+    "gap": 0,
+    "aligned": 0,
+    "gap_rate": null,
+    "direction": {
+     "plan_nej_voted_ja": 0,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "all_tiers": {
+    "n": 13,
+    "gap": 5,
+    "aligned": 8,
+    "gap_rate": 0.3846,
+    "direction": {
+     "plan_nej_voted_ja": 5,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "tiers": {
+    "explicit": 0,
+    "extrapolated": 5,
+    "off_axis": 8
+   },
+   "stodjer_rate": 0.5385,
+   "validity": {
+    "coverage": {
+     "inferred": {
+      "n": 11,
+      "gap_rate": 0.4545
+     },
+     "not_covered": {
+      "n": 2,
+      "gap_rate": 0.0
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 1,
+      "gap_rate": 0.0
+     },
+     "low": {
+      "n": 8,
+      "gap_rate": 0.5
+     },
+     "medium": {
+      "n": 4,
+      "gap_rate": 0.25
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 5,
+      "gap_rate": 0.0
+     },
+     "nej": {
+      "n": 8,
+      "gap_rate": 0.625
+     }
+    }
+   },
+   "validity_explicit": {
+    "coverage": {},
+    "confidence": {},
+    "plan_tacker_utskottets_skal": {}
+   }
+  },
+  "MP": {
+   "n_decisions": 13,
+   "explicit": {
+    "n": 1,
+    "gap": 0,
+    "aligned": 1,
+    "gap_rate": 0.0,
+    "direction": {
+     "plan_nej_voted_ja": 0,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "all_tiers": {
+    "n": 12,
+    "gap": 1,
+    "aligned": 11,
+    "gap_rate": 0.0833,
+    "direction": {
+     "plan_nej_voted_ja": 1,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "tiers": {
+    "explicit": 1,
+    "extrapolated": 4,
+    "off_axis": 8
+   },
+   "stodjer_rate": 0.6154,
+   "validity": {
+    "coverage": {
+     "explicit": {
+      "n": 1,
+      "gap_rate": 0.0
+     },
+     "inferred": {
+      "n": 11,
+      "gap_rate": 0.0909
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 3,
+      "gap_rate": 0.0
+     },
+     "low": {
+      "n": 1,
+      "gap_rate": 0.0
+     },
+     "medium": {
+      "n": 8,
+      "gap_rate": 0.125
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 4,
+      "gap_rate": 0.25
+     },
+     "nej": {
+      "n": 8,
+      "gap_rate": 0.0
+     }
+    }
+   },
+   "validity_explicit": {
+    "coverage": {
+     "explicit": {
+      "n": 1,
+      "gap_rate": 0.0
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 1,
+      "gap_rate": 0.0
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "nej": {
+      "n": 1,
+      "gap_rate": 0.0
+     }
+    }
+   }
+  },
+  "L": {
+   "n_decisions": 13,
+   "explicit": {
+    "n": 1,
+    "gap": 0,
+    "aligned": 1,
+    "gap_rate": 0.0,
+    "direction": {
+     "plan_nej_voted_ja": 0,
+     "plan_ja_voted_nej": 0
+    }
+   },
+   "all_tiers": {
+    "n": 13,
+    "gap": 9,
+    "aligned": 4,
+    "gap_rate": 0.6923,
+    "direction": {
+     "plan_nej_voted_ja": 7,
+     "plan_ja_voted_nej": 2
+    }
+   },
+   "tiers": {
+    "explicit": 1,
+    "extrapolated": 4,
+    "off_axis": 8
+   },
+   "stodjer_rate": 0.5385,
+   "validity": {
+    "coverage": {
+     "explicit": {
+      "n": 1,
+      "gap_rate": 0.0
+     },
+     "inferred": {
+      "n": 11,
+      "gap_rate": 0.8182
+     },
+     "not_covered": {
+      "n": 1,
+      "gap_rate": 0.0
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 1,
+      "gap_rate": 0.0
+     },
+     "low": {
+      "n": 6,
+      "gap_rate": 0.8333
+     },
+     "medium": {
+      "n": 6,
+      "gap_rate": 0.6667
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 5,
+      "gap_rate": 0.4
+     },
+     "nej": {
+      "n": 8,
+      "gap_rate": 0.875
+     }
+    }
+   },
+   "validity_explicit": {
+    "coverage": {
+     "explicit": {
+      "n": 1,
+      "gap_rate": 0.0
+     }
+    },
+    "confidence": {
+     "high": {
+      "n": 1,
+      "gap_rate": 0.0
+     }
+    },
+    "plan_tacker_utskottets_skal": {
+     "ja": {
+      "n": 1,
+      "gap_rate": 0.0
+     }
+    }
+   }
+  }
+ },
+ "validity": {
+  "coverage": {
+   "explicit": {
+    "n": 10,
+    "gap_rate": 0.2
+   },
+   "inferred": {
+    "n": 80,
+    "gap_rate": 0.3875
+   },
+   "not_covered": {
+    "n": 10,
+    "gap_rate": 0.1
+   }
+  },
+  "confidence": {
+   "high": {
+    "n": 15,
+    "gap_rate": 0.2
+   },
+   "low": {
+    "n": 47,
+    "gap_rate": 0.3404
+   },
+   "medium": {
+    "n": 38,
+    "gap_rate": 0.3947
+   }
+  },
+  "plan_tacker_utskottets_skal": {
+   "ja": {
+    "n": 35,
+    "gap_rate": 0.2286
+   },
+   "nej": {
+    "n": 65,
+    "gap_rate": 0.4
+   }
+  }
+ },
+ "stance_skew": {
+  "stodjer_rate": 0.5192,
+  "n_cases_all_parties": 13,
+  "unanimous_stodjer": 0,
+  "unanimous_avvisar": 0,
+  "unanimous_rate": 0.0,
+  "n_real_abstentions_excluded": 4
+ },
+ "run_id": "term2026-v1"
+}

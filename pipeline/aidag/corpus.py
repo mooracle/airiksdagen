@@ -59,6 +59,17 @@ def docs_for_version(prompt_version: str) -> tuple[str, ...]:
     return DOCS_P5 if version_ge(prompt_version, "p5") else DOCS_P4
 
 
+def manifesto_year(rm: str, datum: str) -> int:
+    """The election whose manifesto a vote is read against: its own term's.
+
+    By riksmöte, which is what places a vote in a term. A caller with no
+    riksmöte to give (the mock run, a test) is answered by date.
+    """
+    from aidag import terms
+
+    return (terms.term_of_rm(rm) if rm else terms.term_on(datum)).manifesto_year
+
+
 def tido_applies(code: str, datum: str) -> bool:
     return code in (TIDO_SIGNATORIES | TIDO_SUPPORT) and datum >= TIDO_DATE
 
@@ -218,10 +229,11 @@ def documents_for(
     # from the pre-extraction bytes and their citations verify against them.
     old = not version_ge(prompt_version, "p6")
 
+    year = manifesto_year(rm, datum)
     if not version_ge(prompt_version, "p5"):
         docs = [
-            ("valmanifest", "valmanifest_2022",
-             _text(f"valmanifest-2022-{code.lower()}.txt", frozen=old))
+            ("valmanifest", f"valmanifest_{year}",
+             _text(f"valmanifest-{year}-{code.lower()}.txt", frozen=old))
         ]
         if tido_applies(code, datum):
             docs.append(("tidoavtalet", "tidoavtalet", _text("tidoavtalet-2022.txt", frozen=old)))
@@ -229,8 +241,8 @@ def documents_for(
 
     # p5+: every document is normalized on the way out (see normalize()).
     docs: list[tuple[str, str, str]] = [
-        ("valmanifest", "valmanifest_2022",
-         _text(f"valmanifest-2022-{code.lower()}.txt", True, old))
+        ("valmanifest", f"valmanifest_{year}",
+         _text(f"valmanifest-{year}-{code.lower()}.txt", True, old))
     ]
 
     if version_ge(prompt_version, "p6"):
@@ -267,6 +279,10 @@ def context_key(code: str, datum: str, rm: str, votering_id: str, prompt_version
         return f"{code}-{'tido' if tido_applies(code, datum) else 'base'}"
     prog = program_at(code, datum)
     parts = [code, prog["from"][:4] if prog else "noprog"]
+    # The manifesto is part of the context too. 2022 is left unmarked so the
+    # keys of the committed runs stay what they were.
+    if (year := manifesto_year(rm, datum)) != 2022:
+        parts.append(f"m{year}")
     if tido_applies(code, datum):
         parts.append("tido")
     if (b := budget_at(code, rm, datum)) and not budget_excluded(code, rm, votering_id, datum):

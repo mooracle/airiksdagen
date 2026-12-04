@@ -1,6 +1,10 @@
 {
  "run_id": "full-v4",
- "n_cases": 2568,
+ "runs": {
+  "2022-2026": "full-v4",
+  "2026-2030": "term2026-v1"
+ },
+ "n_cases": 2583,
  "parties": {
   "S": {
    "name": "Socialdemokraterna",

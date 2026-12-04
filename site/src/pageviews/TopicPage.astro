@@ -12,9 +12,9 @@ import Base from '../layouts/Base.astro';
 import DecisionList from '../components/DecisionList.astro';
 import PartyBadge from '../components/PartyBadge.astro';
 import TermSwitch from '../components/TermSwitch.astro';
-import { getMeta, getAggregate, type AreaStats } from '../lib/data';
+import { getMeta, type AreaStats } from '../lib/data';
 import { listTerms, termLabel } from '../lib/terms';
-import { decisionsOfTerm, margin } from '../lib/votes';
+import { decisionsOfTerm, margin, ratesOf } from '../lib/votes';
 import { topicSlug } from '../lib/topics';
 import { count, dateShort, nfmt } from '../lib/format';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
@@ -40,8 +40,11 @@ const termsWithTopic = new Set(
 );
 
 // How each party's votes in this topic sat against its own plan, beside its
-// average across the term. Same cells as the analysis matrix, one row of it.
-const stats = getAggregate<AreaStats>('by_area', term);
+// average across the term. Same cells as the analysis matrix, one row of it —
+// and, like the matrix, only for a term with enough analysed votes to carry a
+// share (`ratesOf`). Before that a topic is one to four votes, and each of them
+// shows its own comparison in the list below.
+const stats = ratesOf<AreaStats>('by_area', term);
 const cells = meta.hemicycle_order
   .map((p) => ({ p, cell: stats?.per_area[area]?.per_party[p] ?? null, avg: stats?.per_party[p]?.follow_rate ?? null }))
   .filter((x) => x.cell && x.cell.follow_rate != null);

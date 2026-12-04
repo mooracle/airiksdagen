@@ -613,6 +613,31 @@ function navCurrent(...canonicalPaths: string[]): 'page' | undefined {
   .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--ink-2); box-shadow: none; }
   .btn.ghost:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-wash); }
 
+  /* ── disclosures ──────────────────────────────────────────────────────
+     One look for everything that opens in place: a chevron that turns, and a
+     label in the link colour, so "there is more here" reads the same wherever
+     it stands. The browser's own triangle was styled six different ways on the
+     vote page alone. Positioned, not flex: a flex <summary> lays out wrong in
+     Safari before 16.4, and this way a long label wraps under itself and not
+     under the chevron. `.quiet` is for what few readers need (the Swedish
+     original, a method note). */
+  details.disc > summary {
+    position: relative; display: block; width: fit-content; max-width: 100%;
+    padding-left: 1.05rem; cursor: pointer; list-style: none;
+    font-size: 0.86rem; font-weight: 600; line-height: 1.45; color: var(--accent);
+  }
+  details.disc > summary::-webkit-details-marker { display: none; }
+  details.disc > summary::before {
+    content: ''; position: absolute; left: 0.1rem; top: 0.43em;
+    width: 0.38em; height: 0.38em;
+    border-right: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor;
+    transform: rotate(-45deg); transition: transform 0.15s ease;
+  }
+  details.disc[open] > summary::before { transform: translate(0.1em, -0.12em) rotate(45deg); }
+  details.disc > summary:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+  details.disc.quiet > summary { font-weight: 500; color: var(--muted); }
+  details.disc.quiet > summary:hover { color: var(--ink-2); }
+
   code { background: var(--line-soft); padding: 0.1rem 0.35rem; border-radius: 4px; font-size: 0.88em; }
   input[type='search'], input[type='text'], select, textarea {
     font: inherit; padding: 0.5rem 0.7rem; border: 1px solid var(--line);

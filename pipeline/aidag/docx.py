@@ -29,7 +29,7 @@ import math
 import re
 import statistics
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from itertools import groupby
 
@@ -128,6 +128,15 @@ PROSE_ROLES = ("para",)
 _DIGITS = re.compile(r"\d+")
 _BULLET = re.compile(r"^(?:[•·▪◦‣⁃]|[–—-]\s|\(?\d{1,2}[.)]\s|[a-zA-ZåäöÅÄÖ][.)]\s)")
 _LEADER = re.compile(r"\.{4,}")
+# Ornaments — read only with `revised=True` (see `read_lines`).
+# A face in which every glyph is a bullet or an arrow and never a word: KD's
+# 2026 manifesto sets 112 list arrows in SymbolMT, which arrive as the letter 'à'.
+_SYMBOL_FONT = re.compile(r"symbol|wingdings|dingbat", re.I)
+# Glyphs with no Unicode mapping come out as C0/C1 control characters: S-2026's
+# list bullets are U+0007, C-2026's contents arrows U+0008. Tab, LF and CR are
+# whitespace and are left for `clean_line`.
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+_LONE_BULLET = re.compile(r"[•▪◦‣⁃]")
 _PAGE_NUMBER = re.compile(r"[\d\s.,%‑‒–—•·|ivxlcdmIVXLCDM-]+")
 # A well-formed roman numeral, checked against the line's letters rather than
 # left to the character class above. The class alone has no repetition
@@ -273,10 +282,25 @@ def clean_line(s: str) -> str:
     return s.strip()
 
 
-def read_lines(pdf_bytes: bytes) -> list[Line]:
+def read_lines(pdf_bytes: bytes, revised: bool = False) -> list[Line]:
     """Every text line in the document, in PyMuPDF's sorted reading order.
 
     Raises NoTextLayer when the document is vector outlines rather than text.
+
+    `revised` reads the typesetter's list ornaments as what they are. A run set
+    in a symbol face is a list marker and becomes '•' at the head of the item it
+    opens; a glyph with no Unicode mapping is removed; '●' is folded to '•'; and
+    a bullet set as its own run, a tab away from its item, is put back in front
+    of it. None of it is prose and no word is touched.
+
+    It is off by default because the documents full-v4 cites were extracted
+    without it and their committed citations are exact substrings of those bytes
+    — `valmanifest-2022-s` keeps a U+0007 after 40 of its bullets for that
+    reason. `extract_corpus.PINNED` names them; every document extracted since
+    is read with it on. Left off, S-2026 loses 13 lines outright: two unmapped
+    glyphs on one line read as a broken display font, and `corpus.normalize()`
+    drops such a line from the served text. KD-2026's 112 arrows arrive as 'à'
+    at the END of the line before the item they open.
     """
     import fitz  # PyMuPDF
 
@@ -286,18 +310,31 @@ def read_lines(pdf_bytes: bytes) -> list[Line]:
         pages = doc.page_count
         for pno, page in enumerate(doc):
             w, h = page.rect.width, page.rect.height
+            # a list marker read at the end of a line opens the NEXT line's item
+            opens_item = False
             for lb, blk in enumerate(page.get_text("dict", sort=True)["blocks"]):
                 if blk.get("type") != 0:            # image
                     continue
                 for ln in blk["lines"]:
                     spans = ln["spans"]
-                    if not spans:
-                        continue
+                    lead = trail = False
+                    if revised:
+                        symbol = [bool(_SYMBOL_FONT.search(s.get("font", ""))) for s in spans]
+                        lead, trail = symbol[0], symbol[-1]
+                        spans = [s for s, sym in zip(spans, symbol) if not sym]
                     raw = "".join(s["text"] for s in spans)
                     raw_chars += len(raw)
+                    if revised:
+                        raw = _CONTROL.sub("", raw).replace("●", "•")
                     text = clean_line(raw)
                     if not text:
+                        # a marker on a line of its own (KD-2026 sets each arrow
+                        # with a space after it): it opens whatever comes next
+                        opens_item = opens_item or lead or trail
                         continue
+                    if (opens_item or lead) and not _BULLET.match(text):
+                        text = f"• {text}"
+                    opens_item = trail
                     # style from the span carrying most of the line: a heading
                     # that opens with a drop cap must not be typed by the cap.
                     sp = max(spans, key=lambda s: len(s["text"]))
@@ -318,7 +355,48 @@ def read_lines(pdf_bytes: bytes) -> list[Line]:
                     )
     if pages and raw_chars / pages < MIN_CHARS_PER_PAGE:
         raise NoTextLayer(pages, raw_chars)
-    return out
+    return _attach_lone_bullets(out) if revised else out
+
+
+def _attach_lone_bullets(lines: list[Line]) -> list[Line]:
+    """Put a bullet that was set as its own run back in front of its item.
+
+    M-2026 sets 325 bullets a tab stop left of their text, and each arrives as a
+    line of its own: a '•' block between every two items, and items that no
+    longer read as a list. The item is the nearest line to the bullet's right
+    that shares its baseline band on the same page. A bullet with no such line
+    is left where it is.
+    """
+    from dataclasses import replace
+
+    def same_band(a: Line, b: Line) -> bool:
+        overlap = min(a.y1, b.y1) - max(a.y0, b.y0)
+        return overlap > 0.5 * min(a.y1 - a.y0, b.y1 - b.y0)
+
+    lone = [i for i, ln in enumerate(lines) if _LONE_BULLET.fullmatch(ln.text)]
+    if not lone:
+        return lines
+    lone_set = set(lone)
+    by_page: dict[int, list[int]] = defaultdict(list)
+    for i, ln in enumerate(lines):
+        if i not in lone_set:
+            by_page[ln.page].append(i)
+    out = list(lines)
+    drop: set[int] = set()
+    taken: set[int] = set()
+    for i in lone:
+        b = lines[i]
+        right = [
+            j for j in by_page[b.page]
+            if j not in taken and lines[j].x0 >= b.x1 - 1 and same_band(b, lines[j])
+        ]
+        if not right:
+            continue
+        j = min(right, key=lambda k: lines[k].x0)
+        out[j] = replace(lines[j], text=f"{b.text} {lines[j].text}")
+        taken.add(j)
+        drop.add(i)
+    return [ln for i, ln in enumerate(out) if i not in drop]
 
 
 def _is_bold(span: dict) -> bool:
@@ -391,7 +469,7 @@ def _is_page_number(text: str) -> bool:
     return not letters or bool(_ROMAN.fullmatch(letters))
 
 
-def strip_running(lines: list[Line]) -> tuple[list[Line], list[Line]]:
+def strip_running(lines: list[Line], revised: bool = False) -> tuple[list[Line], list[Line]]:
     """Split off running headers, footers and page numbers. Returns (kept, dropped).
 
     Two conditions, both required, because either alone loses prose:
@@ -406,6 +484,15 @@ def strip_running(lines: list[Line]) -> tuple[list[Line], list[Line]]:
 
     `dropped` is returned rather than logged so the corpus-wide invariant ("no
     block contains stripped furniture") can be asserted against it.
+
+    The revised reading adds a third condition: a line is furniture only if it
+    stands in the margin on MORE pages than it stands in the body. A refrain is
+    not a running header. `valmanifest-2026-mp` opens each of its fourteen pledge
+    lists with "Sverige vinner på att"; four of those fall in the top tenth of a
+    page, which met both conditions above — so four lists lost their opening
+    line while ten kept it, and the invariant that furniture never survives into
+    prose failed on the ten. A real running header ("Valmanifest 2026", on eight
+    pages and once as the title) still goes.
     """
     if not lines:
         return [], []
@@ -415,10 +502,15 @@ def strip_running(lines: list[Line]) -> tuple[list[Line], list[Line]]:
     # count PAGES per signature, not lines: V-2024 paints its running header
     # twice on every page, which would double any line-based count.
     pages_by_sig: dict[str, set[int]] = defaultdict(set)
+    body_pages: dict[str, set[int]] = defaultdict(set)
     for line in lines:
         if _in_band(line) or _in_margin(line):
             pages_by_sig[_signature(line)].add(line.page)
+        else:
+            body_pages[_signature(line)].add(line.page)
     running = {sig for sig, pages in pages_by_sig.items() if len(pages) >= threshold}
+    if revised:
+        running = {sig for sig in running if len(pages_by_sig[sig]) > len(body_pages[sig])}
 
     kept, dropped = [], []
     for line in lines:
@@ -614,8 +706,33 @@ def _word_continues(prev: list[Line], group: list[Line]) -> bool:
     )
 
 
-def split_blocks(lines: list[Line]) -> list[list[Line]]:
-    """Group lines into blocks. Furniture must already be stripped."""
+def _run_in_head(prev: list[Line], group: list[Line], lead: float) -> bool:
+    """True when a paragraph was cut after its first line by its own bold opening.
+
+    S-2026 opens each pledge with a bold clause that runs straight on into the
+    sentence. Where that clause fills most of the first line, the line is typed
+    bold and the regular lines under it read as a change of face — so 52 pledges
+    came out as a one-line `label` and a paragraph starting in lower case, eight
+    of them cut inside a word ("tidöparti" / "ernas"). The evidence is the same
+    as `_runs_on` asks for across a page: the line does not end its sentence,
+    and what follows starts in lower case or finishes a hyphenated word.
+    """
+    a, b = prev[-1], group[0]
+    if len(prev) != 1 or b.page != a.page or a.size != b.size or a.rotated or b.rotated:
+        return False
+    if not a.bold or b.bold or a.leader or b.leader or _BULLET.match(b.text):
+        return False
+    if not 0 < b.y0 - a.y0 <= GAP_SPLIT * lead or _ends_sentence(a.text):
+        return False
+    return a.text.endswith(("\xad", "-", "¬")) or b.text[:1].islower()
+
+
+def split_blocks(lines: list[Line], revised: bool = False) -> list[list[Line]]:
+    """Group lines into blocks. Furniture must already be stripped.
+
+    `revised` also closes a paragraph cut by its own run-in head (see
+    `_run_in_head`); off for the pinned documents, as in `read_lines`.
+    """
     if not lines:
         return []
     lead = median_leading(lines)
@@ -628,7 +745,11 @@ def split_blocks(lines: list[Line]) -> list[list[Line]]:
 
     joined: list[list[Line]] = [groups[0]]
     for group in groups[1:]:
-        if _runs_on(joined[-1], group) or _word_continues(joined[-1], group):
+        if (
+            _runs_on(joined[-1], group)
+            or _word_continues(joined[-1], group)
+            or (revised and _run_in_head(joined[-1], group, lead))
+        ):
             joined[-1] = joined[-1] + group
         else:
             joined.append(group)
@@ -947,12 +1068,16 @@ def merge_drop_caps(blocks: list[Block]) -> list[Block]:
     ]
 
 
-def extract(pdf_bytes: bytes) -> Extraction:
-    """Full pipeline over one PDF's bytes. Raises NoTextLayer for outline-only PDFs."""
-    lines = read_lines(pdf_bytes)
+def extract(pdf_bytes: bytes, revised: bool = False) -> Extraction:
+    """Full pipeline over one PDF's bytes. Raises NoTextLayer for outline-only PDFs.
+
+    `revised`: the reading every document gets that was first extracted after
+    full-v4's citations were committed — see `read_lines` and `split_blocks`.
+    """
+    lines = read_lines(pdf_bytes, revised)
     pages = (max(line.page for line in lines) + 1) if lines else 0
-    kept, dropped = strip_running(lines)
-    blocks, clusters = assign_roles(split_blocks(detect_columns(kept)))
+    kept, dropped = strip_running(lines, revised=revised)
+    blocks, clusters = assign_roles(split_blocks(detect_columns(kept), revised))
     blocks = merge_drop_caps(blocks)
     return Extraction(
         blocks=blocks,
@@ -1023,9 +1148,23 @@ def mid_clause_cuts(blocks: list[Block]) -> list[int]:
     `groupBlocks()` rejoins what it can, but it also fuses kd-2025's Ordlista
     into 5 run-on paragraphs, so measuring there would score the extraction on a
     rendering artefact.
+
+    A refrain is not a cut either. `valmanifest-2026-mp` opens each of fourteen
+    pledge lists with "Sverige vinner på att" — an unterminated paragraph, each
+    alone between a terminated one and a list, which is the shape of a cut and
+    read 23.7% against the gate. A cut is a piece of one sentence and cannot
+    recur word for word, so a block whose text stands LIST_RUN times or more in
+    the document is its own line. Measured on the 31 extracted documents the
+    exclusion removes those fourteen and nothing else. "Followed by a list" was
+    tried first and is not the rule: 23 real cuts in the corpus are followed by
+    one, the column-crossing in valmanifest-m among them.
     """
     prose = [i for i, b in enumerate(blocks) if b.role in PROSE_ROLES]
-    open_ended = [not _SENTENCE_END.search(blocks[i].text) for i in prose]
+    stands = Counter(blocks[i].text.strip() for i in prose)
+    open_ended = [
+        not _SENTENCE_END.search(blocks[i].text) and stands[blocks[i].text.strip()] < LIST_RUN
+        for i in prose
+    ]
     cuts: list[int] = []
     i = 0
     while i < len(prose):

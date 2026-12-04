@@ -1,0 +1,538 @@
+---
+/**
+ * Every party's plan beside its vote: one row each, the reasoning one click away.
+ *
+ * This list stands where two blocks used to say the same thing 1,400px apart —
+ * a six-column table (plan, vote, verdict, confidence, evidence) and, below the
+ * committee's formal wording, eight cards whose heads repeated that table row
+ * above a first sentence and a disclosure. Now the row IS the disclosure.
+ *
+ * **A closed row answers one question — did the party vote the way its own
+ * plan points — and carries only what that takes:** the party, what the plan
+ * points to, how it voted, the verdict in words, and how firmly the plan says
+ * so. An earlier cut also showed the member counts as `0/21/0/3`, a three-dot
+ * confidence meter, two tooltip-only glyphs and two lines of clamped prose on
+ * every row; eight rows of that read as noise, and the clamp cut sentences
+ * mid-word. All of it is still here, in the open row, in words.
+ *
+ * Every party gets the same shape, in chamber order. A divergence is marked by
+ * the party's own colour on the left edge and not by being moved somewhere
+ * else: a party that voted WITH a well-cited plan is as much a result as one
+ * that voted against it.
+ *
+ * `id="vote-<code>"` is what "direct link to one party's vote" in the share box
+ * points at; the script below opens the row such a link lands on.
+ */
+import PartyBadge from './PartyBadge.astro';
+import { getMeta, citationDocSlug, quoteFragment, type CaseData } from '../lib/data';
+import { noComparison } from '../lib/votes';
+import { useTranslations, type Lang } from '../i18n/ui';
+
+interface Props {
+  lang: Lang;
+  caseData: CaseData;
+  /** parties in chamber order, as the rest of the page lists them */
+  partyOrder: string[];
+  voteLabels: Record<string, string>;
+  /** how the page names each plan document */
+  docLabel: Record<string, string>;
+  /** localized path of the document library, with trailing slash */
+  docsBase: string;
+}
+const { lang, caseData: c, partyOrder, voteLabels, docLabel, docsBase } = Astro.props;
+const t = useTranslations(lang);
+const sv = lang === 'sv';
+const meta = getMeta();
+const anyAi = partyOrder.some((p) => c.ai[p]);
+/** Why a vote with no analysis has none — said only when `anyAi` is false.
+ *  See `noComparison`: waiting for its month, never comparable, or neither. */
+const uncompared = noComparison(c.votering_id, c.rm);
+const whyNot = uncompared === 'no_nej_side'
+  ? (sv
+    ? 'Den här voteringen jämförs inte med partiernas planer: den hade inget motförslag. Jämförelsen gäller vad ett motförslag kräver, och här ställdes ett enda förslag under omröstning.'
+    : 'This vote is not compared with the parties’ plans: it had no counter-proposal. The comparison reads a plan against what a counter-proposal demands, and here a single proposal was put to the vote.')
+  : uncompared === 'contradictory_bundle'
+    ? (sv
+      ? 'Den här voteringen jämförs inte med partiernas planer: den avgjorde många motionsförslag på en gång, i olika riktningar, så det finns inget enskilt motförslag som en plan kan vara för eller emot.'
+      : 'This vote is not compared with the parties’ plans: it settled many motion proposals at once, pointing in different directions, so there is no single counter-proposal a plan can be for or against.')
+    : uncompared === 'pending'
+      ? (sv
+        ? 'Jämförelsen med varje partis eget valmanifest och partiprogram görs en avslutad månad i taget och är inte gjord för den här voteringen ännu.'
+        : 'The comparison with each party’s own manifesto and programme is made one closed month at a time and has not been made for this vote yet.')
+      : (sv
+        ? 'Den här voteringen är inte jämförd med partiernas planer.'
+        : 'This vote has not been compared with the parties’ plans.');
+/** "59 ja · 9 frånvarande" — the party's members by how they voted, zeroes left out. */
+function memberCounts(a: { n_ja: number; n_nej: number; n_avstar: number; n_franvarande: number }): string {
+  const parts: [number, string][] = [
+    [a.n_ja, voteLabels.Ja], [a.n_nej, voteLabels.Nej], [a.n_avstar, voteLabels['Avstår']], [a.n_franvarande, voteLabels['Frånvarande']],
+  ];
+  return parts.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label.toLowerCase()}`).join(' · ');
+}
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * What the pipeline marked on a decision, in words.
+ *
+ * `flags` holds two different things. Four are set by code — `migrate-quotes`,
+ * `repair-citations` and the block list — and each means one fixed thing, so
+ * each is said here as a sentence. The rest are notes the model wrote about its
+ * own reading ("planen_pekar_bada_hall"): 100 distinct values on 141 decisions,
+ * in Swedish, never translated. Those are shown as the model wrote them, with
+ * the underscores read as spaces, and said to be the model's.
+ *
+ * `citat_svagt` is left out on purpose: the "weak support" chip on the quote
+ * itself says it, in the same words, where it applies.
+ */
+const FLAG_TEXT: Record<string, [sv: string, en: string]> = {
+  citat_migrerat: [
+    'Minst ett citat har passats in på nytt efter att dokumentet lästes in igen från sin pdf.',
+    'At least one quote was matched again after the document was re-read from its PDF.',
+  ],
+  citat_korrigerat: [
+    'Minst ett citat har rättats till dokumentets exakta ordalydelse — modellen hade återgett det med egna ord.',
+    'At least one quote was corrected to the document’s exact wording — the model had put it in its own words.',
+  ],
+  citat_ej_verifierat: [
+    'Minst ett citat gick inte att återfinna i dokumentet och har dragits tillbaka.',
+    'At least one quote could not be found in the document and was withdrawn.',
+  ],
+  citat_blockerat: [
+    'Minst ett citat har tagits bort: en allmän formulering som kan åberopas för nästan vilken röst som helst.',
+    'At least one quote was removed: a general phrase that could be cited for almost any vote.',
+  ],
+};
+function notesOf(flags: string[]): { fixed: string[]; own: string[] } {
+  const fixed: string[] = [];
+  const own: string[] = [];
+  for (const f of flags) {
+    if (f === 'citat_svagt') continue;
+    const known = FLAG_TEXT[f];
+    if (known) fixed.push(known[sv ? 0 : 1]);
+    else own.push(f.replaceAll('_', ' '));
+  }
+  return { fixed, own };
+}
+
+/** Where a citation leads: the quoted line in the document when the quote
+ *  stands, the document itself when the quote was withdrawn, nothing when the
+ *  site does not host that document. */
+function citationHref(party: string, document: string, quote: string): string | null {
+  const slug = citationDocSlug(party, document, c.datum, c.rm);
+  if (!slug) return null;
+  return quote?.trim() ? `${docsBase}${slug}/#:~:text=${quoteFragment(quote)}` : `${docsBase}${slug}/`;
+}
+---
+
+{/* A vote of the sitting Riksdag is on the site before its analysis is: the
+    plans are compared a closed month at a time. Until then this is the list of
+    how the parties voted — no plan column, no dash where a plan would be, and
+    one sentence saying the comparison is still to come.
+
+    "Still to come" is true of some votes without analysis and false of others:
+    a vote with no counter-proposal, or one that settles a bundle of motions
+    pointing different ways, is never compared. `whyNot` says which. */}
+<section class:list={['parties', { pending: !anyAi }]}>
+  <div class="sec-head">
+    <h2>{anyAi ? t('case.planVsReal') : sv ? 'Så röstade partierna' : 'How the parties voted'}</h2>
+    {anyAi && (
+      <button
+        class="btn ghost openall" type="button" data-openall aria-expanded="false"
+        data-open={sv ? 'Öppna alla' : 'Open all'} data-close={sv ? 'Stäng alla' : 'Close all'}
+      >{sv ? 'Öppna alla' : 'Open all'}</button>
+    )}
+  </div>
+  <p class="muted lead-note">
+    {anyAi
+      ? <>{t('hemi.aiNote')}{' '}{sv ? 'Öppna en rad för skälen och citaten.' : 'Open a row for the reasoning and the quotes.'}</>
+      : (sv ? 'Partiernas röster i voteringen. ' : 'How each party voted. ') + whyNot}
+  </p>
+
+  <div class="card prows">
+    <div class="pr-grid pr-cols" aria-hidden="true">
+      <span class="g-who">{sv ? 'Parti' : 'Party'}</span>
+      {anyAi && <span class="g-plan">{t('col.plan')}</span>}
+      <span class="g-vote">{t('col.vote')}</span>
+      <span class="g-tier">{anyAi ? t('col.tier') : sv ? 'Ledamöter' : 'Members'}</span>
+    </div>
+    {partyOrder.map((code) => {
+      const d = c.ai[code];
+      const dEn = lang === 'en' ? d?.en ?? null : null;
+      const a = c.actual[code];
+      const comparable = a && a.position !== 'Frånvarande';
+      const isMatch = d && comparable && d.rost === a.position;
+      const diverges = d && comparable && !isMatch;
+      // the decisive citation is the first NON-weak one; a weak (svag) broad
+      // principle is never labelled decisive (-1 if the decision has only weak)
+      const decIdx = d ? d.citations.findIndex((x) => !x.svag) : -1;
+      // The open row leads with one quote — the decisive one — and keeps the
+      // rest one click further in: four quotes, each with its translation, made
+      // an open row a screen and a half. `i` stays the citation's own index all
+      // the way down, because the English pairs with the Swedish by position.
+      const lead = Math.max(decIdx, 0);
+      const notes = notesOf(d?.flags ?? []);
+      const cite = (cit: NonNullable<typeof d>['citations'][number], i: number) => {
+        const href = citationHref(code, cit.document, cit.quote);
+        const citEn = dEn?.citations?.[i] ?? null;
+        const principle = citEn?.princip || cit.princip;
+        return (
+          <li class:list={['cite', { weakcite: cit.svag, lead: i === decIdx }]}>
+            {(principle || i === decIdx || cit.svag) && (
+              <span class="cite-tags">
+                {principle && <span class="chip">{principle}</span>}
+                {i === decIdx && <span class="chip decisive">{t('case.decisive')}</span>}
+                {cit.svag && <span class="chip weak" title={t('case.weakCiteTip')}>{t('case.weakCite')}</span>}
+              </span>
+            )}
+            {cit.quote && <span class="cite-q" lang="sv">»{cit.quote}«</span>}
+            {/* Only alongside a Swedish quote. `repair-citations` BLANKS a quote
+                it cannot verify — the whole point being that the site never
+                shows it — but the English was translated before that pass and
+                is still committed. Rendered on its own it puts the withdrawn
+                text back on the page in the other language. */}
+            {cit.quote && citEn?.quote && <span class="qtrans">“{citEn.quote}”</span>}
+            <span class="cite-src">
+              {href
+                ? <a href={href}>{docLabel[cit.document] ?? cit.document} ↗</a>
+                : (docLabel[cit.document] ?? cit.document)}
+            </span>
+          </li>
+        );
+      };
+      // A party the run holds no decision for still has its real vote to show;
+      // it gets the same row with nothing to open.
+      const Row = d ? 'details' : 'div';
+      const Head = d ? 'summary' : 'div';
+      return (
+        <Row
+          class="prow" id={`vote-${code}`}
+          data-diverges={diverges ? 'true' : undefined}
+          style={`--pc:${meta.parties[code]?.color ?? 'var(--muted)'}`}
+        >
+          <Head class="pr-head">
+            <span class="pr-grid">
+              <span class="g-chev" aria-hidden="true">{d && <i></i>}</span>
+              <span class="g-who">
+                <PartyBadge code={code} parties={meta.parties} size={20} />
+                <strong>{meta.parties[code]?.name ?? code}</strong>
+              </span>
+              {/* p6: the stance is what the agent decided and the vote chip is
+                  DERIVED from it, strictly 1:1 (avvisar→Ja, stodjer→Nej). The chip
+                  alone carries it here; the sentence is spelled out in the open row. */}
+              {anyAi && (
+                <>
+                  <span class="g-plan">
+                    <span class="srtext">{t('col.plan')}: </span>
+                    {d
+                      ? <span class="votechip" data-v={d.rost}>{voteLabels[d.rost]}</span>
+                      : <span class="muted">–</span>}
+                  </span>
+                  <span class="g-arrow" aria-hidden="true">→</span>
+                </>
+              )}
+              <span class="g-vote">
+                <span class="srtext">{t('col.vote')}: </span>
+                {a
+                  ? <span class="votechip" data-v={a.position}>{voteLabels[a.position]}</span>
+                  : <span class="muted">–</span>}
+              </span>
+              {/* The verdict is said in words where there is room for them, and
+                  stays in the DOM for a screen reader where there is not. */}
+              <span class="g-verdict">
+                {d && comparable && (
+                  <span class={isMatch ? 'match' : 'mismatch'}>
+                    <span class="v-glyph" aria-hidden="true">{isMatch ? '✓' : '✕'}</span>
+                    <span class="v-word">{isMatch ? t('case.match') : t('case.mismatch')}</span>
+                  </span>
+                )}
+              </span>
+              {/* How firmly the plan says so — named in full where it fits,
+                  because "derived" alone does not say derived from what. */}
+              <span class="g-tier">
+                {!anyAi && a ? (
+                  <span class="members muted">{memberCounts(a)}</span>
+                ) : d?.tier ? (
+                  <span class="tier" data-tier={d.tier}>
+                    <span class="t-full">{t(`tier.${d.tier}` as any)}</span>
+                    <span class="t-short">{t(`tier.${d.tier}Short` as any)}</span>
+                  </span>
+                ) : d ? <span class="tier">{t(`coverage.${d.coverage}` as any)}</span> : ''}
+              </span>
+            </span>
+          </Head>
+          {d && (
+            <div class="pr-body">
+              <p class="pr-reason">{dEn?.motivering || d.motivering}</p>
+              {dEn?.motivering && (
+                <details class="original disc quiet">
+                  <summary>{t('case.originalSv')}</summary>
+                  <p>{d.motivering}</p>
+                </details>
+              )}
+              {d.citations.length > 0 && (
+                <>
+                  <p class="pr-sub">{sv ? 'Citatet ståndpunkten vilar på' : 'The quote the stance rests on'}</p>
+                  <ul class="pr-cites">{cite(d.citations[lead], lead)}</ul>
+                  {d.citations.length > 1 && (
+                    <details class="pr-morecites disc">
+                      <summary>
+                        {sv
+                          ? `${d.citations.length - 1} citat till ur partiets dokument`
+                          : `${d.citations.length - 1} more ${d.citations.length === 2 ? 'quote' : 'quotes'} from the party's documents`}
+                      </summary>
+                      <ul class="pr-cites">
+                        {d.citations.map((cit, i) => (i === lead ? null : cite(cit, i)))}
+                      </ul>
+                    </details>
+                  )}
+                </>
+              )}
+              {d.omvarld?.paverkar && d.omvarld.faktorer.length > 0 && (
+                <p class="omvarld">
+                  <strong>{t('case.omvarld')}:</strong>{' '}
+                  {d.omvarld.faktorer.map((f, i) => {
+                    const fEn = dEn?.omvarld?.[i] ?? null;
+                    return <span>{i > 0 && '; '}<em>{fEn?.faktor || f.faktor}</em> — {fEn?.effekt || f.effekt}</span>;
+                  })}
+                </p>
+              )}
+              {/* Everything the closed row leaves out, as labelled facts. Only an
+                  explicit-tier divergence supports "the party voted against its
+                  own stated commitment"; anything weaker gets the honest note. */}
+              <dl class="pr-facts">
+                {d.hallning && (
+                  <div><dt>{t('stance.label')}</dt><dd>{cap(t(`stance.${d.hallning}` as any))}.</dd></div>
+                )}
+                {d.tier && (
+                  <div>
+                    <dt>{t('col.tier')}</dt>
+                    <dd>
+                      <strong>{cap(t(`tier.${d.tier}` as any))}.</strong>{' '}
+                      {diverges
+                        ? (d.tier !== 'explicit' ? t('case.planVsRealNoteWeak') : t('case.planVsRealNote'))
+                        : t(`tier.${d.tier}Tip` as any)}
+                    </dd>
+                  </div>
+                )}
+                {d.confidence && (
+                  <div><dt>{t('col.conf')}</dt><dd>{cap(t(`conf.${d.confidence}` as any))}</dd></div>
+                )}
+                {a && (
+                  <div>
+                    <dt>{sv ? 'Partiets ledamöter' : "The party's members"}</dt>
+                    <dd>
+                      {sv
+                        ? `${a.n_ja} ja · ${a.n_nej} nej · ${a.n_avstar} avstod · ${a.n_franvarande} frånvarande`
+                        : `${a.n_ja} yes · ${a.n_nej} no · ${a.n_avstar} abstained · ${a.n_franvarande} absent`}
+                    </dd>
+                  </div>
+                )}
+                {a?.authored_reservation && (
+                  <div><dt>{t('coalition.ownRes')}</dt><dd>{t('coalition.ownResTip')}</dd></div>
+                )}
+                {d.program_override && (
+                  <div>
+                    <dt>{t('coalition.override')}{d.program_override === 'strict' ? '' : '*'}</dt>
+                    {/* the label's closing sentence explains the asterisk, so it
+                        goes only where there is one */}
+                    <dd>{d.program_override === 'strict' ? t('coalition.overrideTip').split(' * = ')[0] : t('coalition.overrideTip')}</dd>
+                  </div>
+                )}
+                {/* the pipeline's own markers on this decision, in words */}
+                {(notes.fixed.length > 0 || notes.own.length > 0) && (
+                  <div>
+                    <dt>{sv ? 'Anmärkningar' : 'Notes'}</dt>
+                    <dd class="pr-notes">
+                      {notes.fixed.map((n) => <span>{n}</span>)}
+                      {notes.own.length > 0 && (
+                        <span>
+                          {sv ? 'Modellens egen anmärkning: ' : 'The model’s own note, in Swedish: '}
+                          <i lang="sv">{notes.own.join(' · ')}</i>
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          )}
+        </Row>
+      );
+    })}
+  </div>
+</section>
+
+<script>
+  const rows = [...document.querySelectorAll<HTMLDetailsElement>('details.prow')];
+  const btn = document.querySelector<HTMLButtonElement>('[data-openall]');
+  const sync = () => {
+    if (!btn) return;
+    const all = rows.length > 0 && rows.every((r) => r.open);
+    btn.textContent = (all ? btn.dataset.close : btn.dataset.open) ?? '';
+    btn.setAttribute('aria-expanded', String(all));
+  };
+  btn?.addEventListener('click', () => {
+    const open = !rows.every((r) => r.open);
+    for (const r of rows) r.open = open;
+    sync();
+  });
+  for (const r of rows) r.addEventListener('toggle', sync);
+  // "Direct link to one party's vote" lands on a closed row; open it.
+  const fromHash = () => {
+    const el = /^#vote-./.test(location.hash) ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+    if (el instanceof HTMLDetailsElement) {
+      el.open = true;
+      el.scrollIntoView({ block: 'start' });
+    }
+  };
+  addEventListener('hashchange', fromHash);
+  fromHash();
+</script>
+
+<style>
+  .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem 1rem; flex-wrap: wrap; margin-top: 3rem; }
+  .sec-head h2 { margin: 0; }
+  .openall { padding: 0.28rem 0.8rem; font-size: 0.82rem; }
+  .lead-note { margin: 0.5rem 0 0.9rem; max-width: 74ch; font-size: 0.9rem; line-height: 1.5; }
+
+  .prows { padding: 0; overflow: hidden; }
+  /* Five things a row, each in its own column so the eye can run down one.
+     Every row is its own grid, so the widths are fixed lengths and never
+     `auto`: a column sized by its content would sit somewhere else on each
+     row. The minimums are the longest thing each column ever holds
+     ("Sverigedemokraterna", "plan does not address this") — a column narrower
+     than its text does not wrap here, it is cut off by the card's edge. */
+  .pr-grid {
+    display: grid; align-items: center; column-gap: 0.9rem;
+    grid-template-columns: 0.7rem minmax(12.5rem, 17rem) 4.6rem 0.9rem 5.4rem 11.5rem minmax(12.5rem, 1fr);
+    grid-template-areas: 'chev who plan arrow vote verdict tier';
+  }
+  .g-chev { grid-area: chev; } .g-who { grid-area: who; } .g-plan { grid-area: plan; }
+  .g-arrow { grid-area: arrow; } .g-vote { grid-area: vote; } .g-verdict { grid-area: verdict; }
+  .g-tier { grid-area: tier; }
+
+  /* No analysis yet: the party, its vote, its members. */
+  .pending .pr-grid {
+    grid-template-columns: 0.7rem minmax(12.5rem, 17rem) 6.6rem minmax(0, 1fr);
+    grid-template-areas: 'chev who vote tier';
+  }
+  .members { font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+
+  .pr-cols {
+    padding: 0.55rem 1.1rem 0.5rem 0.85rem; border-bottom: 1px solid var(--line); background: var(--panel-2);
+    font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+  }
+  .prow { border-top: 1px solid var(--line-soft); border-left: 3px solid transparent; scroll-margin-top: 4.5rem; }
+  .pr-cols + .prow { border-top: 0; }
+  .prow[data-diverges] {
+    border-left-color: var(--pc);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--pc) 6%, var(--panel)), var(--panel) 22rem);
+  }
+  .pr-head { display: block; padding: 0.7rem 1.1rem 0.7rem 0.85rem; list-style: none; }
+  summary.pr-head { cursor: pointer; }
+  summary.pr-head::-webkit-details-marker { display: none; }
+  summary.pr-head:hover { background: color-mix(in srgb, var(--panel-2) 70%, transparent); }
+  /* the chevron every disclosure on the site draws */
+  .g-chev i {
+    display: block; width: 6px; height: 6px;
+    border-right: 1.8px solid var(--muted); border-bottom: 1.8px solid var(--muted);
+    transform: rotate(-45deg); transition: transform 0.15s ease;
+  }
+  .prow[open] .g-chev i { transform: translate(1px, -2px) rotate(45deg); border-color: var(--accent); }
+  .prow[open] > summary .g-who strong { color: var(--accent-ink); }
+  .g-who { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; font-size: 0.98rem; }
+  .pr-cols .g-who { font-size: inherit; }
+  .g-arrow { color: var(--muted); font-size: 0.85rem; }
+  .g-verdict { display: inline-flex; align-items: center; white-space: nowrap; }
+  .g-verdict .match, .g-verdict .mismatch { display: inline-flex; align-items: center; gap: 0.4rem; }
+  .v-glyph { font-size: 1.02rem; line-height: 1; }
+  .v-word { font-size: 0.84rem; font-weight: 600; }
+  /* Evidence tier. Only `explicit` is emphasised — the weaker tiers must not
+     look like a verdict, so they stay grey and quiet. */
+  .tier {
+    display: inline-block; padding: 0.08rem 0.5rem; border-radius: 4px;
+    font-size: 0.74rem; font-weight: 600; line-height: 1.5;
+    vertical-align: middle; background: #ecebe6; color: #5d5a52;
+  }
+  .tier[data-tier='explicit'] { background: #d8e8d2; color: #2f5326; }
+  .t-short { display: none; }
+
+  .pr-body { padding: 0.2rem 1.3rem 1.1rem 2.45rem; }
+  .pr-body p { max-width: 76ch; }
+  .pr-reason { margin: 0.2rem 0 0; line-height: 1.6; }
+  .pr-sub {
+    margin: 1.1rem 0 0.3rem; font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--muted);
+  }
+  /* A citation is set as a quotation — a rule down the side, the principle it
+     is cited for above it, its source under it — and not as a bullet with
+     chips, quote and link run together on one line. */
+  .pr-cites { list-style: none; margin: 0; padding: 0; max-width: 76ch; }
+  .cite { margin: 0.7rem 0; padding: 0.05rem 0 0.1rem 0.95rem; border-left: 3px solid var(--line); }
+  .cite.lead { border-left-color: #a9c99c; }
+  .cite-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.35rem; }
+  .chip.decisive { background: #e5efdb; color: #2f5326; }
+  .cite-q { display: block; font-style: italic; font-size: 0.96rem; line-height: 1.55; }
+  .qtrans { display: block; margin-top: 0.25rem; font-size: 0.88rem; line-height: 1.5; color: var(--muted); }
+  .cite-src { display: block; margin-top: 0.3rem; font-size: 0.8rem; color: var(--muted); }
+  .cite-src a { color: var(--muted); }
+  .cite-src a:hover { color: var(--accent); }
+  .pr-morecites { margin-top: 0.7rem; }
+  details.original { margin-top: 0.6rem; }
+  details.original p { font-size: 0.88rem; }
+  .omvarld { background: #eef3f8; border-radius: 6px; padding: 0.5rem 0.8rem; font-size: 0.88rem; }
+  /* the row's small print: a label, then its value, one fact a line */
+  .pr-facts {
+    display: grid; gap: 0.4rem; margin: 1.2rem 0 0; padding-top: 0.8rem; max-width: 76ch;
+    border-top: 1px solid var(--line-soft);
+  }
+  .pr-facts > div { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); column-gap: 0.9rem; align-items: baseline; }
+  .pr-facts dt {
+    font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+  }
+  .pr-facts dd { margin: 0; font-size: 0.84rem; line-height: 1.5; color: var(--ink-2); }
+  .pr-facts dd strong { font-weight: 600; }
+  .pr-notes > span { display: block; }
+  .pr-notes > span + span { margin-top: 0.2rem; }
+  .srtext {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+
+  /* Narrower than the columns' minimums add up to (about 930px with the page's
+     own margins): the name takes a line of its own and the comparison sits
+     under it, with the evidence at the end of that line. */
+  @media (max-width: 960px) {
+    .pr-cols { display: none; }
+    .pr-grid {
+      column-gap: 0.5rem; row-gap: 0.4rem;
+      grid-template-columns: 0.7rem auto auto auto auto minmax(0, 1fr);
+      grid-template-areas:
+        'chev who  who   who  who     who'
+        '.    plan arrow vote verdict tier';
+    }
+    .g-tier { justify-self: end; text-align: right; }
+    .pending .pr-grid {
+      grid-template-columns: 0.7rem auto minmax(0, 1fr);
+      grid-template-areas:
+        'chev who  who'
+        '.    vote tier';
+    }
+    .pr-head { padding: 0.7rem 0.85rem 0.75rem 0.65rem; }
+    .pr-body { padding: 0.1rem 0.95rem 1rem 1rem; }
+    .pr-facts > div { grid-template-columns: 1fr; }
+  }
+  /* Two chips, the verdict in words and the tier's full name need about 550px
+     on one line. Under that the tier takes its short name; on a phone the
+     verdict keeps its mark and colour, and its words for a screen reader. */
+  @media (max-width: 680px) {
+    .t-full { display: none; }
+    .t-short { display: inline; }
+  }
+  @media (max-width: 520px) {
+    .v-word {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+    }
+  }
+</style>

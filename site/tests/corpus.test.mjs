@@ -12,9 +12,11 @@ import path from 'node:path';
 const ROOT = path.join(import.meta.dirname, '..');
 process.chdir(ROOT); // lib/data.ts resolves src/data/ from cwd, as astro does
 
-const { getCorpusBlocks, getCorpusDoc, getCorpusLexicon, quoteFragment } = await import(
-  '../src/lib/data.ts'
-);
+const {
+  getCorpusBlocks, getCorpusDoc, getCorpusLexicon, quoteFragment,
+  getIndex, getCase, citationDocSlug, citationIndexTerm,
+} = await import('../src/lib/data.ts');
+const { termOfRm } = await import('../src/lib/terms.ts');
 const { renderDoc, groupBlocks, stripInvisible } = await import('../src/lib/doctext.ts');
 const { citedLines } = await import('../src/lib/anchors.ts');
 
@@ -64,12 +66,13 @@ test('every published document renders, from blocks or from text', { skip }, () 
   }
   assert.equal(fromBlocks, withBlocks.length);
   assert.equal(fromBlocks + fromText, slugs.length);
-  // The plan's acceptance figures, pinned rather than derived: 23 re-extracted
-  // documents and the 17 keeping formatCorpusDoc(). Deriving both from the
-  // directory listing makes the counts agree with themselves and with nothing
-  // else, which is exactly what a corpus half-exported would also do.
-  assert.equal(slugs.length, 40);
-  assert.equal(fromBlocks, 23);
+  // Pinned rather than derived: 31 documents extracted into blocks — the 23
+  // the closed term cites and the eight 2026 manifestos — and the 17 keeping
+  // formatCorpusDoc(). Deriving both from the directory listing makes the
+  // counts agree with themselves and with nothing else, which is exactly what
+  // a corpus half-exported would also do.
+  assert.equal(slugs.length, 48);
+  assert.equal(fromBlocks, 31);
   assert.equal(fromText, 17);
 });
 
@@ -262,7 +265,7 @@ test('every citation deep link resolves inside one rendered paragraph', { skip: 
           if (want === undefined) wrong.push(`${slug}/${key}: not in the index it was summarised from`);
           else if (quote !== want) wrong.push(`${slug}/${key}: ${JSON.stringify(quote.slice(0, 48))}`);
         }
-        // Exactly what CasePage.astro puts in the URL, decoded back to terms.
+        // Exactly what PartyPlanList.astro puts in the URL, decoded back to terms.
         const encoded = quoteFragment(quote).split(',');
         const terms = encoded.map(decodeURIComponent);
         // Decoding first is what the term check below needs and is exactly what
@@ -326,11 +329,57 @@ test('every citation deep link resolves inside one rendered paragraph', { skip: 
   assert.ok(verified > 1000, `only ${verified} spans checked against their quote`);
 });
 
+test('a term outside the citation index still links each quote to its line', { skip }, () => {
+  // The sweep above walks the anchor index, and the site holds one: the first
+  // analysed term's. A later term's citations are on its vote pages all the
+  // same, each a `#:~:text=` link into a document page, and nothing checked
+  // those — including the eight manifestos extracted for that term, which no
+  // anchor has ever pointed into. So this asks the case files directly: every
+  // term of every link has to stand inside one drawn paragraph of the document
+  // the link opens. Weaker than the anchor sweep (it knows no offset, so it
+  // cannot tell which occurrence) and enough to catch a document that the page
+  // draws differently from the text the agents quoted.
+  const indexed = citationIndexTerm()?.id;
+  const pages = new Map();
+  const textsOf = (slug) => {
+    if (!pages.has(slug)) pages.set(slug, drawn(slug).texts);
+    return pages.get(slug);
+  };
+  let checked = 0;
+  const broken = [];
+  const misparsed = [];
+  for (const row of getIndex()) {
+    if (!row.hasAi || termOfRm(row.rm).id === indexed) continue;
+    const c = getCase(row.id);
+    for (const [party, decision] of Object.entries(c.ai)) {
+      for (const cit of decision.citations ?? []) {
+        if (!cit.quote?.trim()) continue; // withdrawn: the link opens the document only
+        const slug = citationDocSlug(party, cit.document, c.datum, c.rm);
+        assert.ok(slug, `${row.id} ${party}: no page for ${cit.document}`);
+        assert.ok(withBlocks.includes(slug), `${row.id} ${party}: ${slug} is cited and has no blocks`);
+        checked += 1;
+        const encoded = quoteFragment(cit.quote).split(',');
+        if (encoded[0].endsWith('-') || encoded[encoded.length - 1].startsWith('-')) {
+          misparsed.push(`${slug}: ${encoded.join(',')}`);
+        }
+        for (const term of encoded.map(decodeURIComponent)) {
+          const found = textsOf(slug).some((t) => t.toLowerCase().includes(term.toLowerCase()));
+          if (!found) broken.push(`${party} ${row.id.slice(0, 8)} ${slug}: ${term}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(misparsed, [], 'a fragment term the browser reads as a prefix or suffix');
+  assert.deepEqual(broken, [], `${broken.length} of ${checked} citations lost their deep link`);
+  // 13 votes × 8 parties in the first analysed month of 2026–2030; it only grows
+  assert.ok(checked >= 387, `only ${checked} citations checked`);
+});
+
 test('the printed contents list is dropped, and nothing cited goes with it', { skip: anchorSkip }, () => {
   // renderDoc() drops `toc` blocks on the block path because the chapter rail is
   // the same navigation, built from the same headings. That is only free while
   // no citation lands on one — so this measures the premise rather than trusting
-  // it. Both numbers are zero today across 281 toc blocks in 10 documents; if a
+  // it. Both numbers are zero today across 294 toc blocks in 12 documents; if a
   // re-extraction ever roles a cited line `toc`, this fails here instead of the
   // line disappearing off the page with its votes.
   let dropped = 0;
@@ -347,7 +396,7 @@ test('the printed contents list is dropped, and nothing cited goes with it', { s
     const drawnIds = drawn(slug).paragraph;
     for (const id of toc) assert.ok(!drawnIds.has(id), `${slug}/${id}: toc block still drawn`);
   }
-  assert.equal(dropped, 281);
+  assert.equal(dropped, 294);
   assert.equal(cited, 0, `${cited} citations land on a contents-list block`);
 
   // The heading over the list goes with it, or it is left announcing contents
@@ -370,6 +419,8 @@ test('the printed contents list is dropped, and nothing cited goes with it', { s
     'partiprogram-sd-2019',
     'partiprogram-v-2016',
     'valmanifest-2022-m',
+    'valmanifest-2026-c',
+    'valmanifest-2026-l',
   ];
   const stillDrawn = withBlocks.filter((slug) =>
     drawn(slug).texts.some((t) => /^inneh[åa]ll/i.test(t.trim())),

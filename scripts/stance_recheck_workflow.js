@@ -38,8 +38,8 @@ if (!reqDir || !outDir || !prefix || !count) {
 // way translate's glossary does. Pass model:'opus' to re-audit the disagreements
 // this pass surfaces, where the cost is worth it on a much smaller set.
 const MODEL = a.model || 'sonnet'
-if (!['haiku', 'sonnet', 'opus'].includes(MODEL)) {
-  throw new Error(`stance-recheck: model must be haiku|sonnet|opus, got ${JSON.stringify(MODEL)}`)
+if (!['haiku', 'sonnet', 'opus'].includes(MODEL) && !/^claude-/.test(MODEL)) {
+  throw new Error(`stance-recheck: model must be haiku|sonnet|opus or a claude-* id, got ${JSON.stringify(MODEL)}`)
 }
 const EFFORT = a.effort
 

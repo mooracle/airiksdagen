@@ -10,13 +10,13 @@
  */
 import Base from '../layouts/Base.astro';
 import PartyBadge from '../components/PartyBadge.astro';
-import { getMeta, getAggregate, corpusDocsByParty, corpusCitationStats } from '../lib/data';
+import { getMeta, citationIndexTerm, corpusDocsByParty, corpusCitationStats, manifestoTermOf } from '../lib/data';
 import { docTitle } from '../lib/doctext';
 import {
   chamberSeats, currentTerm, formedGovernment, listTermsNewestFirst, previousTerm,
   roleInTerm, termLabel, type Term,
 } from '../lib/terms';
-import { decisionsOfTerm, termsWithVotes } from '../lib/votes';
+import { analysedVotesOf, decisionsOfTerm, ratesOf, RATES_FROM, termsWithRates, termsWithVotes, votesOfTerm } from '../lib/votes';
 import { count, dateLong, dateShort, joinList, nfmt, signed } from '../lib/format';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
@@ -71,13 +71,31 @@ interface Gap {
     all_tiers?: { n: number; gap: number; gap_rate: number | null };
   }>;
 }
+// A term is in one of four states, and the card says which: no votes on the
+// site yet; votes with no month analysed; analysed votes too few for a share;
+// and enough for the share and the full record.
+//
+// In the third the card says how many votes are compared and gives no tally of
+// commitments. It used to ("2 of 3 explicit commitments voted against"), on the
+// thought that a count is honest where a percentage is not. The first month of
+// 2026–2030 showed what a count of three is: one party had the only nonzero
+// tally of the eight, and it was two readings — one of a constitutional package
+// where the same manifesto also promises the part the party voted for, one
+// tiered "explicit" where two other parties citing the same principle were
+// "inferred" — and three parties read "0 of 0". The tally is a summary, and a
+// summary of two decisions is those two decisions with their reasoning taken
+// off. Each of them still stands, with its quotes, on its vote's own page.
 const analysed = termsWithVotes();
+const withRates = termsWithRates();
 const terms = listTermsNewestFirst().map((term: Term) => ({
   term,
   seats: term.seats[code] ?? 0,
   role: roleInTerm(code, term),
-  gap: analysed.has(term.id) ? getAggregate<Gap>('gap', term.id)?.per_party?.[code] ?? null : null,
+  gap: ratesOf<Gap>('gap', term.id)?.per_party?.[code] ?? null,
   analysed: analysed.has(term.id),
+  rates: withRates.has(term.id),
+  nVotes: votesOfTerm(term.id).length,
+  nAnalysed: analysedVotesOf(term.id),
 }));
 
 // The latest decisions of the newest term that has any, with this party's line.
@@ -93,7 +111,11 @@ const latest = latestTerm
 
 // Same grouping and counts as the term record and the party index.
 const cites = corpusCitationStats();
-const docs = (corpusDocsByParty(meta.hemicycle_order).byParty[code] ?? []).filter((s) => cites.has(s));
+// cited documents, and the manifesto of a term the citation index does not
+// cover yet — the sitting Riksdag's plan is the party's document from day one
+const planOf = (slug: string) => (cites.has(slug) ? null : manifestoTermOf(slug));
+const docs = (corpusDocsByParty(meta.hemicycle_order).byParty[code] ?? []).filter((s) => cites.has(s) || planOf(s));
+const indexTerm = citationIndexTerm();
 const partyName = (c: string): string => meta.parties[c.toUpperCase()]?.name ?? c.toUpperCase();
 const docLabel = (slug: string): string => docTitle(slug, { sv, partyName }).split(' — ')[0];
 const pctText = (v: number | null | undefined) => (v == null ? '–' : `${(v * 100).toFixed(0)}${sv ? ' %' : '%'}`);
@@ -114,7 +136,7 @@ const desc = `${standing} ${sv
       : 'Each figure is computed inside one term, against the manifesto the party stood on at that election. Nothing is pooled across terms.'}
   </p>
   <div class="tgrid">
-    {terms.map(({ term, seats, role, gap, analysed: has }) => (
+    {terms.map(({ term, seats, role, gap, analysed: has, rates, nVotes, nAnalysed }) => (
       <div class="card tcard" style={`--pc:${party?.color ?? 'var(--line)'}`}>
         <p class="t-head">
           <a href={localePath(lang, `/mandatperiod/${term.id}/`)}>{termLabel(term.id)}</a>
@@ -124,7 +146,7 @@ const desc = `${standing} ${sv
           <b>{seats}</b> {sv ? 'mandat' : 'seats'}
           {role && <> · {t(ROLE[role])}</>}
         </p>
-        {gap && gap.explicit.gap_rate != null ? (
+        {rates && gap && gap.explicit.gap_rate != null ? (
           <>
             <div class="stat">
               <span class="num">{pctText(gap.explicit.gap_rate)}</span>
@@ -135,11 +157,24 @@ const desc = `${standing} ${sv
               {sv ? `Hela facit ${termLabel(term.id)}` : `The full record ${termLabel(term.id)}`} →
             </a></p>
           </>
+        ) : nAnalysed > 0 ? (
+          <p class="t-empty">
+            {sv
+              ? `${count(lang, nAnalysed, 'vote')} är ${nAnalysed === 1 ? 'jämförd' : 'jämförda'} med partiets plan hittills. Varje jämförelse står på voteringens egen sida.`
+              : `${count(lang, nAnalysed, 'vote')} ${nAnalysed === 1 ? 'has' : 'have'} been compared with the party’s plan so far. Each comparison stands on the vote’s own page.`}
+            {' '}<span class="muted">{sv
+              ? `Andelar och antal åtaganden räknas från ${RATES_FROM} jämförda voteringar.`
+              : `Shares and counts of commitments are computed from ${RATES_FROM} compared votes.`}</span>
+          </p>
         ) : (
           <p class="muted t-empty">
-            {has ? t('home.noai') : sv
-              ? 'Inga analyserade voteringar ännu. Mandatperiodens voteringar läggs till löpande, mätta mot partiets valmanifest från det här valet.'
-              : 'No analysed votes yet. This term’s votes are added as they come, read against the manifesto the party stood on at this election.'}
+            {has
+              ? sv
+                ? `${count(lang, nVotes, 'vote')} hittills. Partiets plan jämförs med rösterna en avslutad månad i taget, mot valmanifestet från ${term.manifesto_year} — ingen månad är analyserad ännu.`
+                : `${count(lang, nVotes, 'vote')} so far. The party’s plan is compared with its votes one closed month at a time, against its ${term.manifesto_year} manifesto — no month has been analysed yet.`
+              : sv
+                ? 'Inga voteringar på sajten ännu. Mandatperiodens voteringar kommer i nästa uppdatering, mätta mot partiets valmanifest från det här valet.'
+                : 'No votes on the site yet. This term’s votes come with the next update, read against the manifesto the party stood on at this election.'}
           </p>
         )}
       </div>
@@ -151,8 +186,8 @@ const desc = `${standing} ${sv
       <h2 class="rule">{sv ? 'Så röstade partiet senast' : 'How the party voted most recently'}</h2>
       <p class="muted tnote">
         {sv
-          ? `De senaste besluten i mandatperioden ${termLabel(latestTerm.id)} — den senaste med analyserade voteringar.`
-          : `The latest decisions of the ${termLabel(latestTerm.id)} term — the most recent one with analysed votes.`}
+          ? `De senaste besluten i mandatperioden ${termLabel(latestTerm.id)}.`
+          : `The latest decisions of the ${termLabel(latestTerm.id)} term.`}
       </p>
       <ul class="card latest">
         {latest.map(({ d, tally, against }) => (
@@ -181,14 +216,16 @@ const desc = `${standing} ${sv
       <h2 class="rule">{sv ? 'Partiets egna dokument' : 'The party’s own documents'}</h2>
       <p class="muted tnote">
         {sv
-          ? 'Texterna rösterna mäts mot. Varje citerad rad visar vilka voteringar som lutat sig mot den.'
-          : 'The texts its votes are read against. Each cited line shows which votes leaned on it.'}
+          ? `Texterna rösterna mäts mot. Varje citerad rad visar vilka voteringar som lutat sig mot den${indexTerm ? ` — antalen gäller voteringarna ${termLabel(indexTerm.id)}` : ''}.`
+          : `The texts its votes are read against. Each cited line shows which votes leaned on it${indexTerm ? ` — the counts are of the votes of ${termLabel(indexTerm.id)}` : ''}.`}
       </p>
       <ul class="doclist">
         {docs.map((slug) => (
           <li>
             <a href={localePath(lang, `/dokument/${slug}/`)}>{docLabel(slug)}</a>
-            <span class="muted"> · {count(lang, cites.get(slug)!.votes, 'vote')}</span>
+            <span class="muted"> · {planOf(slug)
+              ? (sv ? `planen för ${termLabel(planOf(slug)!.id)}` : `the plan for ${termLabel(planOf(slug)!.id)}`)
+              : count(lang, cites.get(slug)!.votes, 'vote')}</span>
           </li>
         ))}
       </ul>

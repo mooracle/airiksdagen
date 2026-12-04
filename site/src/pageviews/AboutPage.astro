@@ -8,7 +8,7 @@ import { getMeta, listCorpusDocs } from '../lib/data';
 import { docTitle } from '../lib/doctext';
 import { localePath, useTranslations, type Lang } from '../i18n/ui';
 import { defaultTerm, listTermsNewestFirst, termLabel } from '../lib/terms';
-import { decisionsOfTerm, termsWithVotes, votesOfTerm } from '../lib/votes';
+import { analysedVotesOf, decisionsOfTerm, termsWithRates, termsWithVotes, votesOfTerm } from '../lib/votes';
 import { count, joinList } from '../lib/format';
 import example from '../data/example-request.json';
 
@@ -24,15 +24,41 @@ const docs = listCorpusDocs().sort();
 // first analysed term and says so; this is what keeps the page from claiming
 // that term is the whole project once a second one has votes.
 const analysed = termsWithVotes();
+const withRates = termsWithRates();
 const termRows = listTermsNewestFirst().map((term) => ({
   term,
   label: termLabel(term.id),
   has: analysed.has(term.id),
+  rates: withRates.has(term.id),
+  nAnalysed: analysedVotesOf(term.id),
   votes: votesOfTerm(term.id).length,
   decisions: decisionsOfTerm(term.id).length,
 }));
-const analysedLabels = termRows.filter((r) => r.has).map((r) => r.label).reverse();
+const describedLabel = termLabel(defaultTerm().id);
+// One archive of decisions per term's run. `runs` is absent on an export made
+// before the second term; `run_id` is then the one run there is.
+const runFiles = meta.runs
+  ? listTermsNewestFirst().filter((x) => meta.runs![x.id]).map((x) => ({ run: meta.runs![x.id], label: termLabel(x.id) }))
+  : meta.run_id ? [{ run: meta.run_id, label: describedLabel }] : [];
 const analysisPath = localePath(lang, `/analys/${defaultTerm().id}/`);
+// Which language model reads which term. One model reads a term from its first
+// vote to its last (pipeline/aidag/terms.py), and two terms need not share one:
+// 2026–2030 opened on a later model than the one that read 2022–2026. The page
+// says so beside "the method is the same", because with two readers a
+// difference between two terms is no longer the parties alone.
+const readers = listTermsNewestFirst().filter((x) => x.model).reverse();
+const readerList = readers
+  .map((x) => `${termLabel(x.id)} ${sv ? 'av' : 'by'} ${x.model}`)
+  .join(', ');
+const readerNote = readers.length === 0
+  ? ''
+  : new Set(readers.map((x) => x.model)).size === 1
+    ? (sv
+      ? ` Varje mandatperiod är läst av samma språkmodell (${readers[0].model}).`
+      : ` Every term is read by the same language model (${readers[0].model}).`)
+    : (sv
+      ? ` En och samma språkmodell läser en mandatperiod från första voteringen till den sista, men perioderna har inte samma modell: ${readerList}. En skillnad mellan två mandatperioder kan därför också vara en skillnad mellan två modeller.`
+      : ` One language model reads a term from its first vote to its last, but the terms do not share a model: ${readerList}. A difference between two terms can therefore also be a difference between two models.`);
 
 const partyName = (code: string): string => meta.parties[code.toUpperCase()]?.name ?? code.toUpperCase();
 
@@ -120,10 +146,15 @@ const schemaSummary = `{
           <a href={localePath(lang, `/mandatperiod/${r.term.id}/`)}><strong>{sv ? `Riksdagen ${r.label}` : `The Riksdag ${r.label}`}</strong></a>
           {' — '}{r.term.status === 'open' ? t('term.open') : t('term.closed')}{' · '}
           {r.has
-            ? <>{count(lang, r.votes, 'vote')} {sv ? 'i' : 'in'} {count(lang, r.decisions, 'decision')} · <a href={localePath(lang, `/analys/${r.term.id}/`)}>{t('nav.analysis')}</a></>
+            ? <>{count(lang, r.votes, 'vote')} {sv ? 'i' : 'in'} {count(lang, r.decisions, 'decision')}
+                {r.rates
+                  ? <> · <a href={localePath(lang, `/analys/${r.term.id}/`)}>{t('nav.analysis')}</a></>
+                  : (sv
+                    ? ` · ${r.nAnalysed} jämförda med partiernas planer hittills — det görs en avslutad månad i taget, mot valmanifesten från ${r.term.manifesto_year}`
+                    : ` · ${r.nAnalysed} compared with the parties’ plans so far — done one closed month at a time, against the ${r.term.manifesto_year} manifestos`)}</>
             : (sv
-              ? `inga analyserade voteringar ännu — de läggs till löpande, mätta mot valmanifesten från ${r.term.manifesto_year}`
-              : `no analysed votes yet — they are added as they come, measured against the ${r.term.manifesto_year} manifestos`)}
+              ? `inga voteringar på sajten ännu — de kommer i nästa uppdatering, mätta mot valmanifesten från ${r.term.manifesto_year}`
+              : `no votes on the site yet — they come with the next update, measured against the ${r.term.manifesto_year} manifestos`)}
         </li>
       ))}
     </ul>
@@ -133,8 +164,8 @@ const schemaSummary = `{
     <h2>{sv ? 'Metod' : 'Methodology'}</h2>
     <p class="muted scope">
       {sv
-        ? `Beskrivningen nedan gäller den hittills analyserade mandatperioden, ${joinList(lang, analysedLabels)}: dokumenten, regeringen och exemplen är den periodens.`
-        : `What follows describes the term analysed so far, ${joinList(lang, analysedLabels)}: the documents, the government and the examples are that term’s.`}
+        ? `Beskrivningen nedan är skriven för mandatperioden ${describedLabel}: dokumenten, regeringen och exemplen är den periodens. Metoden är densamma för varje mandatperiod.${readerNote}`
+        : `What follows was written for the ${describedLabel} term: the documents, the government and the examples are that term’s. The method is the same for every term.${readerNote}`}
     </p>
     {sv ? (
       <Fragment>
@@ -660,9 +691,9 @@ const schemaSummary = `{
       <li><a href={`${base}/downloads/cases.csv`}>cases.csv</a> — {sv ? 'alla ärenden' : 'all cases'}</li>
       <li><a href={`${base}/downloads/party_positions.csv`}>party_positions.csv</a> — {sv ? 'partiernas verkliga positioner per votering' : 'actual party positions per division'}</li>
       <li><a href={`${base}/downloads/case-metadata.jsonl`}>case-metadata.jsonl</a> — {sv ? 'ämne, vad som står på spel, delämnen och partiblind agentvy per ärende' : 'subject, what’s at stake, subtopics and a party-blind agent view per case'}</li>
-      {meta.run_id && (
-        <li><a href={`${base}/downloads/decisions-${meta.run_id}.jsonl.gz`}>decisions-{meta.run_id}.jsonl.gz</a> — {sv ? 'AI-beslut med citat (JSONL)' : 'AI decisions with citations (JSONL)'}</li>
-      )}
+      {runFiles.map(({ run, label }) => (
+        <li><a href={`${base}/downloads/decisions-${run}.jsonl.gz`}>decisions-{run}.jsonl.gz</a> — {sv ? `AI-beslut med citat, ${label} (JSONL)` : `AI decisions with citations, ${label} (JSONL)`}</li>
+      ))}
     </ul>
     <h3>{sv ? 'Källor' : 'Sources'}</h3>
     <ul>

@@ -92,8 +92,22 @@ def verify_kb() -> None:
     check("snapshots exist", len(snapshots) > 0, f"{len(snapshots)} files")
     cases = pl.read_parquet(PROCESSED_DIR / "cases.parquet")
     months = {p.stem for p in snapshots}
-    needed = set(cases["kb_month"].unique())
-    check("every case month has a snapshot", needed <= months, f"missing: {sorted(needed - months)[:5]}")
+    # The monthly snapshot is a fallback: `promptgen.render_user_message` gives a
+    # vote the per-date world state and reads the snapshot only where that
+    # renders nothing. So what a vote needs is one of the two. Asking for the
+    # snapshot itself failed the gate for every month of the sitting term, whose
+    # prompts never open one — and a gate that is always red checks nothing.
+    from aidag.promptgen import render_worldstate_block
+
+    dates = cases.select("datum", "kb_month").unique().to_dicts()
+    bare = sorted({d["datum"] for d in dates if not render_worldstate_block(d["datum"]) and d["kb_month"] not in months})
+    by_snapshot = sum(1 for d in dates if not render_worldstate_block(d["datum"]))
+    check(
+        "every vote date has a context block (world state, or the month's snapshot)",
+        not bare,
+        f"{len(dates)} dates, {len(dates) - by_snapshot} by world state, {by_snapshot} by snapshot"
+        + (f"; neither: {bare[:5]}" if bare else ""),
+    )
     for path in snapshots:
         snap = json.loads(path.read_text())
         month = snap["month"]

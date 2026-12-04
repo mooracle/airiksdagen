@@ -36,12 +36,22 @@ SLUGS = ec.cited_slugs()
 
 
 class TestScope:
-    def test_the_scope_is_the_23_cited_documents(self):
-        """8 valmanifest + 15 partiprogram — what p6 lets an agent cite."""
-        assert len(SLUGS) == 23
-        assert len(ec.manifesto_slugs()) == 8
+    def test_the_scope_is_every_document_p6_can_cite(self):
+        """Eight valmanifest per registered term + 15 partiprogram editions."""
+        from aidag import terms
+
+        assert len(ec.manifesto_slugs()) == 8 * len(terms.TERMS)
         assert len(ec.program_slugs()) == 15
+        assert len(SLUGS) == 31
         assert set(SLUGS) == set(ec.manifesto_slugs()) | set(ec.program_slugs())
+
+    def test_the_documents_full_v4_cites_are_pinned(self):
+        """The 23 whose bytes 78,534 committed citations are substrings of. A
+        later manifesto is read the revised way; none of these may be."""
+        assert len(ec.PINNED) == 23 and ec.PINNED < set(SLUGS)
+        assert {s for s in SLUGS if s not in ec.PINNED} == {
+            f"valmanifest-2026-{c.lower()}" for c in ec.PARTY_CODES
+        }
 
     def test_the_out_of_scope_documents_are_untouched(self):
         """Budgetmotioner and Tidöavtalet have no source PDF this path can read.
@@ -128,6 +138,49 @@ class TestDerivedText:
             assert len({b.id for b in blocks}) == len(blocks), slug
 
 
+class TestRevisedReading:
+    """The documents extracted after full-v4 are read with four rules the pinned
+    23 are not (`docx.extract(revised=True)`). Each was a defect found in one of
+    the 2026 manifestos, and each is held here on the committed blocks — the
+    extraction is offline and deterministic, so the blocks are its output."""
+
+    @staticmethod
+    def _blocks(code: str) -> list[dict]:
+        path = BLOCKS_DIR / f"valmanifest-2026-{code}.json"
+        return json.loads(path.read_text(encoding="utf-8"))["blocks"]
+
+    def test_a_list_marker_set_in_a_symbol_font_opens_an_item(self):
+        # KD sets each pledge behind an arrow from SymbolMT, on a line of its own.
+        # Read as text the arrow is an "à" on the end of the item before it;
+        # dropped, 112 pledges ran together into paragraphs of 1,250 characters.
+        blocks = self._blocks("kd")
+        assert sum(b["role"] == "bullet" for b in blocks) == 112
+        assert not any(b["text"].rstrip().endswith("à") for b in blocks)
+
+    def test_a_bullet_set_as_its_own_run_joins_the_line_beside_it(self):
+        # M sets 325 bullets as separate runs; alone, each was a one-character block.
+        blocks = self._blocks("m")
+        assert not any(b["text"].strip() in {"•", "●", "▪"} for b in blocks)
+        assert sum(b["role"] == "bullet" for b in blocks) >= 250
+
+    def test_a_bold_opening_line_stays_with_its_sentence(self):
+        # S sets the first line of each pledge in bold. Split at the weight change
+        # 52 pledges were cut after that line, some inside a word.
+        blocks = self._blocks("s")
+        assert sum(b["role"] == "label" for b in blocks) <= 6
+        assert not any("tidöparti" in b["text"] and b["text"].rstrip().endswith("tidöparti") for b in blocks)
+
+    def test_unmapped_glyphs_do_not_cost_the_line(self):
+        # two U+0007 on a line made `corpus.normalize()` drop it as a broken
+        # display font: 13 lines of S's manifesto
+        for code in ("s", "m", "sd", "c", "v", "kd", "mp", "l"):
+            assert not any(ord(ch) < 32 for b in self._blocks(code) for ch in b["text"]), code
+
+    def test_a_refrain_keeps_every_copy(self):
+        blocks = self._blocks("mp")
+        assert sum(b["text"] == "Sverige vinner på att" for b in blocks) == 14
+
+
 class TestEquivalenceGuard:
     """The 8 manifestos change source rendition — /txt to /pdf. Guard it."""
 
@@ -174,9 +227,9 @@ class TestInterlocks:
         assert (CORPUS_DIR / "valmanifest-2022-kd.txt").read_bytes() == before
 
     def test_an_out_of_scope_slug_is_rejected(self):
-        with pytest.raises(ValueError, match="not one of the 23"):
+        with pytest.raises(ValueError, match="not one of the 31 cited"):
             ec.run(slug="tidoavtalet-2022")
-        with pytest.raises(ValueError, match="not one of the 23"):
+        with pytest.raises(ValueError, match="not one of the 31 cited"):
             ec.run(slug="budgetmotion-v-202223")
 
     def test_force_does_not_re_download_the_pdf_a_block_file_derives_from(self, capsys):

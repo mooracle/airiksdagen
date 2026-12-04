@@ -1,9 +1,13 @@
 """Real-vote analytics — computed purely from actual votes, no AI involved.
 
-Called by export_site; results land in site/src/data/aggregates/.
+Called by export_site; results land in site/src/data/aggregates/<term>/.
+
+Every function takes the term and reads only its votes: `cases.parquet` holds
+every term, and a rate over two of them is the pooled number the registry
+exists to prevent.
 
   pairs_matrix.json    8x8 party-pair agreement (both cast, same position)
-  gov_defeats.json     voteringar where the M+KD+L line lost the chamber
+  gov_defeats.json     voteringar where the governing parties' line lost
   cohesion.json        per party x month: internal cohesion + absence share
   dissenters.json      MPs most often voting against their party line
 """
@@ -12,16 +16,25 @@ from __future__ import annotations
 
 import polars as pl
 
+from aidag import terms
 from aidag.config import PARTY_CODES, PROCESSED_DIR
-
-GOV = ["M", "KD", "L"]
-
-
-def _positions() -> pl.DataFrame:
-    return pl.read_parquet(PROCESSED_DIR / "party_positions.parquet")
+from aidag.terms import Term
 
 
-def _all_member_votes() -> pl.DataFrame:
+def _cases(term: Term) -> pl.DataFrame:
+    return pl.read_parquet(PROCESSED_DIR / "cases.parquet").filter(
+        pl.col("rm").is_in(term.riksmoten)
+    )
+
+
+def _positions(term: Term) -> pl.DataFrame:
+    ids = _cases(term)["votering_id"]
+    return pl.read_parquet(PROCESSED_DIR / "party_positions.parquet").filter(
+        pl.col("votering_id").is_in(ids)
+    )
+
+
+def _all_member_votes(term: Term) -> pl.DataFrame:
     """Every seated member's vote, independents included.
 
     `party_positions.parquet` is keyed by party and therefore holds only the
@@ -31,21 +44,22 @@ def _all_member_votes() -> pl.DataFrame:
     """
     return (
         pl.read_parquet(PROCESSED_DIR / "votes.parquet")
+        .filter(pl.col("rm").is_in(term.riksmoten))
         .filter(pl.col("avser") == "sakfrågan", pl.col("votering") == "huvud")
         .with_columns(pl.col("parti").str.to_uppercase())
     )
 
 
-def _votes() -> pl.DataFrame:
+def _votes(term: Term) -> pl.DataFrame:
     """Member votes restricted to the eight party groups.
 
     Correct for anything measured *against a party line* (cohesion, dissent),
     wrong for anything measuring the chamber. Use `_all_member_votes` for that.
     """
-    return _all_member_votes().filter(pl.col("parti").is_in(PARTY_CODES))
+    return _all_member_votes(term).filter(pl.col("parti").is_in(PARTY_CODES))
 
 
-def _chamber_totals() -> pl.DataFrame:
+def _chamber_totals(term: Term) -> pl.DataFrame:
     """Per division: Ja, Nej and the decided outcome over all seated members.
 
     `outcome` is null on an exact tie, which the Riksdag settles by lot — there
@@ -54,7 +68,7 @@ def _chamber_totals() -> pl.DataFrame:
     independents are counted; it contained ten before they were, and all ten
     were one-vote wins being reported as losses.
     """
-    cast = _all_member_votes().filter(pl.col("rost").is_in(["Ja", "Nej"]))
+    cast = _all_member_votes(term).filter(pl.col("rost").is_in(["Ja", "Nej"]))
     return (
         cast.group_by("votering_id")
         .agg(
@@ -72,10 +86,10 @@ def _chamber_totals() -> pl.DataFrame:
     )
 
 
-def pairs_matrix() -> dict:
+def pairs_matrix(term: Term) -> dict:
     """% of voteringar where two parties took the same cast position."""
-    pos = _positions().filter(pl.col("position") != "Frånvarande")
-    cases = pl.read_parquet(PROCESSED_DIR / "cases.parquet").select("votering_id", "rm")
+    pos = _positions(term).filter(pl.col("position") != "Frånvarande")
+    cases = _cases(term).select("votering_id", "rm")
     pos = pos.join(cases, on="votering_id")
 
     def matrix_for(df: pl.DataFrame) -> dict:
@@ -107,9 +121,14 @@ def pairs_matrix() -> dict:
     return out
 
 
-def gov_defeats() -> list[dict]:
-    """Voteringar where M, KD and L shared a cast position and the chamber
-    went the other way (the government side lost).
+def gov_defeats(term: Term) -> list[dict]:
+    """Voteringar where the governing parties shared a cast position and the
+    chamber went the other way (the government side lost).
+
+    The governing parties are those in office on the day of the vote — a term
+    opens under the outgoing government as caretaker, and may change government
+    without an election. Each government's votes are read against its own
+    coalition; the site names the government from the row's date.
 
     The outcome comes from `_chamber_totals`, not from summing
     `party_positions`. Summing the latter drops the independents and turns a
@@ -117,23 +136,31 @@ def gov_defeats() -> list[dict]:
     scored as a defeat: ten of the twenty rows this function used to return were
     one-vote government wins. Divisions with no decided outcome are skipped.
     """
-    pos = _positions()
-    cases = pl.read_parquet(PROCESSED_DIR / "cases.parquet").select(
+    pos = _positions(term)
+    cases = _cases(term).select(
         "votering_id", "datum", "rubrik", "dok_titel", "rm", "beteckning", "punkt"
     )
-    totals = _chamber_totals().filter(pl.col("outcome").is_not_null())
-    gov_pos = (
-        pos.filter(pl.col("parti").is_in(GOV))
-        .group_by("votering_id")
-        .agg(pl.col("position").n_unique().alias("n_lines"), pl.col("position").first().alias("gov_pos"))
-        .filter((pl.col("n_lines") == 1) & pl.col("gov_pos").is_in(["Ja", "Nej"]))
-    )
-    defeats = (
-        gov_pos.join(totals, on="votering_id")
-        .filter(pl.col("gov_pos") != pl.col("outcome"))
-        .join(cases, on="votering_id")
-        .sort("datum", descending=True)
-    )
+    totals = _chamber_totals(term).filter(pl.col("outcome").is_not_null())
+    by_government: dict[str, list[str]] = {}
+    for datum in cases["datum"].unique().to_list():
+        by_government.setdefault(terms.government_at(datum).name, []).append(datum)
+    parts = []
+    for _name, dates in sorted(by_government.items(), key=lambda kv: min(kv[1])):
+        coalition = list(terms.government_at(dates[0]).coalition)
+        theirs = cases.filter(pl.col("datum").is_in(dates))
+        gov_pos = (
+            pos.filter(pl.col("parti").is_in(coalition))
+            .filter(pl.col("votering_id").is_in(theirs["votering_id"]))
+            .group_by("votering_id")
+            .agg(pl.col("position").n_unique().alias("n_lines"), pl.col("position").first().alias("gov_pos"))
+            .filter((pl.col("n_lines") == 1) & pl.col("gov_pos").is_in(["Ja", "Nej"]))
+        )
+        parts.append(
+            gov_pos.join(totals, on="votering_id")
+            .filter(pl.col("gov_pos") != pl.col("outcome"))
+            .join(theirs, on="votering_id")
+        )
+    defeats = pl.concat(parts).sort("datum", descending=True) if parts else pl.DataFrame()
     return [
         {
             "votering_id": r["votering_id"],
@@ -147,10 +174,10 @@ def gov_defeats() -> list[dict]:
     ]
 
 
-def cohesion_series() -> list[dict]:
+def cohesion_series(term: Term) -> list[dict]:
     """Per party x month: mean internal cohesion and absence share."""
-    pos = _positions()
-    cases = pl.read_parquet(PROCESSED_DIR / "cases.parquet").select("votering_id", "datum")
+    pos = _positions(term)
+    cases = _cases(term).select("votering_id", "datum")
     df = (
         pos.join(cases, on="votering_id")
         .with_columns(
@@ -169,10 +196,10 @@ def cohesion_series() -> list[dict]:
     return df.to_dicts()
 
 
-def dissenter_league(top: int = 30) -> list[dict]:
+def dissenter_league(term: Term, top: int = 30) -> list[dict]:
     """MPs most often voting against their party's majority position."""
-    votes = _votes()
-    pos = _positions().select("votering_id", "parti", "position")
+    votes = _votes(term)
+    pos = _positions(term).select("votering_id", "parti", "position")
     j = votes.join(pos, on=["votering_id", "parti"])
     cast = j.filter((pl.col("rost") != "Frånvarande") & (pl.col("position") != "Frånvarande"))
     per_mp = (

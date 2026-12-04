@@ -454,15 +454,22 @@ def render_worldstate_block(datum: str) -> str:
     snap = worldstate_for(datum)
     if snap is None:
         return ""
-    from aidag.build_kb import government_at
+    from aidag import terms
 
-    gov = government_at(datum)
+    # Who governs is read off the term registry by the date of the vote, the
+    # same source the site reads. A government that has resigned after an
+    # election and sits on until the next one takes office is said to be that:
+    # on those days "Regering: X" alone would describe an arrangement that has
+    # ended. No vote of 2022–2026 falls in such a period, so every prompt
+    # rendered for that term is byte-identical to before.
+    gov = terms.government_at(datum)
     lines = ["<laget_i_landet_och_omvarlden>"]
-    koalition = "+".join(gov.get("koalition", []))
-    stod = "+".join(gov.get("stodpartier", []))
+    koalition = "+".join(gov.coalition)
+    stod = "+".join(gov.support)
     lines.append(
-        f"Regering: {gov.get('statsminister')} ({koalition})"
+        f"Regering: {gov.pm} ({koalition})"
         + (f", stödparti: {stod}" if stod else "")
+        + (", övergångsregering sedan valet" if terms.is_caretaker(datum) else "")
     )
     for ind in snap["indicators"]:
         period = ind["period"][:7]  # coarse month — no exact dates in prompts

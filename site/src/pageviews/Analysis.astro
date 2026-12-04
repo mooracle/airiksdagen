@@ -24,7 +24,7 @@ import PairsMatrix from './PairsMatrix.astro';
 import TermSwitch from '../components/TermSwitch.astro';
 import { getAggregate } from '../lib/data';
 import { getTerm, govWords, termLabel } from '../lib/terms';
-import { decisionsOfTerm, termsWithVotes, votesOfTerm } from '../lib/votes';
+import { decisionsOfTerm, termsWithRates, votesOfTerm } from '../lib/votes';
 import { useTranslations, localePath, type Lang } from '../i18n/ui';
 
 interface Props { lang: Lang; term: string }
@@ -35,7 +35,7 @@ const label = termLabel(term);
 const words = govWords(lang, getTerm(term));
 const nVotes = votesOfTerm(term).length;
 const nDecisions = decisionsOfTerm(term).length;
-const analysed = termsWithVotes();
+const analysed = termsWithRates();
 
 const defeats = getAggregate<{ votering_id: string; datum: string; rubrik: string; bet: string; gov_pos: string; outcome: string }[]>('gov_defeats', term) ?? [];
 const gap = getAggregate<{ n_decisions: number; headline: { n: number; gap: number; gap_rate: number | null } }>('gap', term);

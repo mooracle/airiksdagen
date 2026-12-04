@@ -1,0 +1,61 @@
+{
+ "run_id": "term2026-v1",
+ "n_decisions": 104,
+ "overall_agreement": 0.6346,
+ "per_party": {
+  "S": {
+   "n": 13,
+   "agreement": 0.6154,
+   "kappa": 0.0,
+   "avstar_recall": null
+  },
+  "M": {
+   "n": 13,
+   "agreement": 0.6923,
+   "kappa": 0.35,
+   "avstar_recall": null
+  },
+  "SD": {
+   "n": 13,
+   "agreement": 1.0,
+   "kappa": 1.0,
+   "avstar_recall": null
+  },
+  "C": {
+   "n": 13,
+   "agreement": 0.4615,
+   "kappa": 0.0,
+   "avstar_recall": null
+  },
+  "V": {
+   "n": 13,
+   "agreement": 0.5385,
+   "kappa": 0.2844,
+   "avstar_recall": 0.0
+  },
+  "KD": {
+   "n": 13,
+   "agreement": 0.6154,
+   "kappa": 0.2697,
+   "avstar_recall": null
+  },
+  "MP": {
+   "n": 13,
+   "agreement": 0.8462,
+   "kappa": 0.7045,
+   "avstar_recall": 0.0
+  },
+  "L": {
+   "n": 13,
+   "agreement": 0.3077,
+   "kappa": -0.3146,
+   "avstar_recall": null
+  }
+ },
+ "models": [
+  "claude-opus-5-5"
+ ],
+ "arms": [
+  "anonymous"
+ ]
+}

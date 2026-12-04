@@ -130,19 +130,25 @@ class TestPreP6ReadsTheFrozenCorpus:
     below p6 reads `data/corpus/frozen/` and p6 reads the regenerated file.
     """
 
-    def test_every_corpus_document_is_frozen(self):
-        """All 40, not only the 23 that moved: an unconditional rule cannot be
-        wrong about which files a later change touches."""
+    def test_every_pre_p6_document_is_frozen(self):
+        """All 40 that stood before p6, not only the 23 that moved: an
+        unconditional rule cannot be wrong about which files a later change
+        touches. A document first extracted since — a later election's
+        manifesto — was never served to an older run and has nothing to freeze."""
+        from aidag.extract_corpus import PINNED, cited_slugs
+
+        since = {f"{s}.txt" for s in cited_slugs() if s not in PINNED}
         live = {p.name for p in corpus.CORPUS_DIR.glob("*.txt")}
         frozen = {p.name for p in corpus.FROZEN_DIR.glob("*.txt")}
-        assert live == frozen and len(live) == 40
+        assert live - since == frozen and len(frozen) == 40
+        assert since <= live and not since & frozen
 
     def test_the_regeneration_really_moved_the_bytes(self):
         """Without this the routing tests below are vacuously true."""
-        from aidag.extract_corpus import cited_slugs
+        from aidag.extract_corpus import PINNED
 
         moved = [
-            s for s in cited_slugs()
+            s for s in PINNED
             if (corpus.CORPUS_DIR / f"{s}.txt").read_bytes()
             != (corpus.FROZEN_DIR / f"{s}.txt").read_bytes()
         ]

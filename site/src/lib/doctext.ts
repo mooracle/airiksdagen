@@ -49,8 +49,9 @@ export function docTitle(
   if (slug === 'tidoavtalet-2022') return 'Tidöavtalet (2022)';
   const rmYears = (y: string) => (y.length === 6 ? `${y.slice(0, 4)}/${y.slice(4)}` : y);
   let m: RegExpMatchArray | null;
-  if ((m = slug.match(/^valmanifest-2022-(\w+)$/)))
-    return sv ? `Valmanifest 2022 — ${partyName(m[1])}` : `2022 election manifesto — ${partyName(m[1])}`;
+  // one manifesto per election: the year is the election's, read off the slug
+  if ((m = slug.match(/^valmanifest-(\d{4})-(\w+)$/)))
+    return sv ? `Valmanifest ${m[1]} — ${partyName(m[2])}` : `${m[1]} election manifesto — ${partyName(m[2])}`;
   if ((m = slug.match(/^partiprogram-(\w+)-(\d+)$/)))
     return sv ? `Partiprogram ${m[2]} — ${partyName(m[1])}` : `Party programme ${m[2]} — ${partyName(m[1])}`;
   if ((m = slug.match(/^budgetmotion-(\w+)-(\d+)$/)))

@@ -15,7 +15,8 @@ import zipfile
 import httpx
 import polars as pl
 
-from aidag.config import PROCESSED_DIR, RAW_DIR, RIKSMOTEN, VOTERING_ZIP_URL, rm_slug
+from aidag import terms
+from aidag.config import PROCESSED_DIR, RAW_DIR, VOTERING_ZIP_URL, rm_slug
 
 VOTERING_RAW_DIR = RAW_DIR / "votering"
 VOTES_PARQUET = PROCESSED_DIR / "votes.parquet"
@@ -29,21 +30,37 @@ ROW_FIELDS = [
 
 
 def download_zips(force: bool = False) -> list:
+    """One dump per riksmöte of every registered term.
+
+    A closed term's dumps never change, so an existing file is kept. An open
+    term's grow with every sitting: those are fetched again on every run, and a
+    riksmöte that has not started yet (the server answers 404) is passed over.
+    The download lands beside the target and replaces it only when complete, so
+    an interrupted fetch cannot leave half a zip where a whole one stood.
+    """
     VOTERING_RAW_DIR.mkdir(parents=True, exist_ok=True)
     paths = []
-    for rm in RIKSMOTEN:
-        url = VOTERING_ZIP_URL.format(rm=rm_slug(rm))
-        path = VOTERING_RAW_DIR / f"votering-{rm_slug(rm)}.json.zip"
-        if path.exists() and not force:
-            print(f"  {path.name}: exists, skipping")
-        else:
+    for term in terms.TERMS:
+        running = term.status == "open"
+        for rm in term.riksmoten:
+            url = VOTERING_ZIP_URL.format(rm=rm_slug(rm))
+            path = VOTERING_RAW_DIR / f"votering-{rm_slug(rm)}.json.zip"
+            if path.exists() and not force and not running:
+                print(f"  {path.name}: exists, skipping")
+                paths.append(path)
+                continue
             print(f"  {path.name}: downloading {url}")
+            tmp = path.with_suffix(".part")
             with httpx.stream("GET", url, follow_redirects=True, timeout=300) as r:
+                if r.status_code == 404 and running:
+                    print(f"  {path.name}: not published yet")
+                    continue
                 r.raise_for_status()
-                with open(path, "wb") as f:
+                with open(tmp, "wb") as f:
                     for chunk in r.iter_bytes():
                         f.write(chunk)
-        paths.append(path)
+            tmp.replace(path)
+            paths.append(path)
     return paths
 
 

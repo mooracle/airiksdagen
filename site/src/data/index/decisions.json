@@ -881,5 +881,15 @@
  "HD01UbU6": {"mot": 22, "skr": 1},
  "HD01UbU7": {"mot": 39},
  "HD01UbU8": {"mot": 80},
- "HD01UbU9": {"mot": 64}
+ "HD01UbU9": {"mot": 64},
+ "HE01AU3": {"mot": 1, "skr": 1},
+ "HE01CU2": {"mot": 1, "prop": 1},
+ "HE01F\u00f6U2": {"mot": 1, "prop": 1},
+ "HE01JuU9": {"mot": 2, "prop": 1},
+ "HE01KU4": {},
+ "HE01KU6": {"prop": 1},
+ "HE01KU9": {},
+ "HE01KrU3": {"mot": 2, "prop": 1},
+ "HE01SoU3": {"mot": 4, "prop": 1},
+ "HE01UF\u00f6U1": {"prop": 1}
 }

@@ -211,6 +211,25 @@ class TestStripRunning:
         kept, dropped = docx.strip_running(lines)
         assert len(kept) == 10 and not dropped
 
+    def test_a_refrain_is_not_a_running_header(self):
+        """`valmanifest-2026-mp` opens fourteen pledge lists with "Sverige vinner på
+        att". Four fall in the top tenth of a page and repeat — furniture by both
+        older conditions — while ten stand mid-page. The revised reading keeps a
+        line that stands in the body on at least as many pages as in the margin;
+        the pinned reading is unchanged, because its 23 documents must stay
+        byte for byte what the committed citations were verified against."""
+        refrain = [_line("Sverige vinner på att", page=p, y0=20.0) for p in range(4)]
+        refrain += [_line("Sverige vinner på att", page=p, y0=400.0) for p in range(10)]
+        header = [_line("Valmanifest 2026", page=p, y0=20.0) for p in range(10)]
+        title = [_line("Valmanifest 2026", page=0, y0=300.0)]
+
+        kept, dropped = docx.strip_running(refrain + header + title, revised=True)
+        assert sum(line.text == "Sverige vinner på att" for line in kept) == 14
+        assert {line.text for line in dropped} == {"Valmanifest 2026"} and len(dropped) == 10
+
+        _kept, dropped = docx.strip_running(refrain + header + title)
+        assert sum(line.text == "Sverige vinner på att" for line in dropped) == 4
+
     def test_the_same_phrase_in_the_header_band_goes(self):
         lines = [_line("Vänsterpartiets valplattform 2022", page=p, y0=20.0) for p in range(10)]
         kept, dropped = docx.strip_running(lines)

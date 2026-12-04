@@ -260,7 +260,11 @@ def resolve_slug(kind: str, code: str, datum: str) -> str | None:
     from aidag.corpus import program_at
 
     if kind == "valmanifest":
-        slug = f"valmanifest-2022-{code.lower()}"
+        # the manifesto of the vote's own term; a citation carries a date and no
+        # riksmöte, and `terms.term_on` is exact for every vote there is
+        from aidag import terms
+
+        slug = f"valmanifest-{terms.term_on(datum).manifesto_year}-{code.lower()}"
         return slug if (CORPUS_DIR / f"{slug}.txt").exists() else None
     if kind == "partiprogram":
         prog = program_at(code, datum)

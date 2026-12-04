@@ -23,7 +23,8 @@ from datetime import date, timedelta
 import httpx
 import polars as pl
 
-from aidag.config import DATA_DIR, RAW_DIR, RIKSMOTEN
+from aidag import terms
+from aidag.config import DATA_DIR, RAW_DIR
 
 WS_DIR = DATA_DIR / "worldstate"
 WS_RAW = RAW_DIR / "worldstate"
@@ -307,7 +308,9 @@ def fetch_riksdag_questions(client: httpx.Client) -> list[dict]:
     agenda, per day. Same license as the vote data."""
     rows = []
     for doktyp, prefix in [("ip", "Interpellation"), ("fr", "Skriftlig fråga")]:
-        for rm in RIKSMOTEN:
+        # every riksmöte of every registered term; one that has not started yet
+        # answers with an empty list
+        for rm in (rm for t in terms.TERMS for rm in t.riksmoten):
             url = (
                 f"https://data.riksdagen.se/dokumentlista/?doktyp={doktyp}"
                 f"&rm={rm.replace('/', '%2F')}&sz=200&utformat=json&sort=datum&sortorder=asc"
@@ -365,7 +368,44 @@ def fetch_sv_wiki_events(client: httpx.Client, end: date) -> list[dict]:
 # ------------------------------------------------------------------ compile
 
 
-def run(force: bool = False) -> None:
+def append_only(
+    ind_old: pl.DataFrame, ev_old: pl.DataFrame, ind_new: pl.DataFrame, ev_new: pl.DataFrame
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The standing datasets with only what lies after them added.
+
+    A decision was reached under the `<laget_i_landet_och_omvarlden>` block its
+    date rendered that day. The sources revise their history — KI-BTOT by ±1.9,
+    the BNP indicator by ±0.4, asylum counts, an edited Wikipedia year page — so
+    a plain re-fetch rewrites the context of decisions already committed, with
+    nothing raised. Here every standing row stays as it is, in its place: an
+    indicator is added only for a period later than the last one held for its
+    series, an event only for a day after the last event held. The standing
+    events keep their order too, because `worldstate_for` breaks ties in weight
+    and date by position.
+    """
+    last = dict(ind_old.group_by("series").agg(pl.col("period").max()).iter_rows())
+    added = ind_new.filter(
+        pl.struct("series", "period").map_elements(
+            lambda r: r["series"] not in last or r["period"] > last[r["series"]],
+            return_dtype=pl.Boolean,
+        )
+    )
+    indicators = pl.concat([ind_old, added.select(ind_old.columns)]).sort(
+        "series", "period", maintain_order=True
+    )
+    cut = ev_old["date"].max()
+    later = ev_new.filter(pl.col("date") > cut).sort("date", maintain_order=True)
+    events = pl.concat([ev_old, later.select(ev_old.columns)])
+    return indicators, events
+
+
+def run(force: bool = False, rebuild: bool = False) -> None:
+    """Fetch the sources and extend the datasets — history stays as committed.
+
+    `rebuild` replaces both files with the fresh fetch instead. That re-renders
+    the context of every committed decision, so it belongs with a new run of a
+    whole term and nowhere else.
+    """
     WS_DIR.mkdir(parents=True, exist_ok=True)
     WS_RAW.mkdir(parents=True, exist_ok=True)
     end = _end()
@@ -397,6 +437,13 @@ def run(force: bool = False) -> None:
         .unique(subset=["date", "text"])
         .sort("date")
     )
+    if available() and not rebuild:
+        ind_old, ev_old = pl.read_parquet(INDICATORS_PARQUET), pl.read_parquet(EVENTS_PARQUET)
+        ind_df, ev_df = append_only(ind_old, ev_old, ind_df, ev_df)
+        print(
+            f"worldstate: history kept; added {len(ind_df) - len(ind_old)} indicator rows "
+            f"and {len(ev_df) - len(ev_old)} events"
+        )
     ind_df.write_parquet(INDICATORS_PARQUET)
     ev_df.write_parquet(EVENTS_PARQUET)
     print(f"worldstate: {len(ind_df)} indicator rows, {len(ev_df)} events -> {WS_DIR}")

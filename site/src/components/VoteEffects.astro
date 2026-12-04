@@ -1,0 +1,261 @@
+---
+/**
+ * What a vote decides, for a reader who has not read the committee report: the
+ * rule before the vote, what each side means, which side won, and — one click
+ * away — each side's reasons.
+ *
+ * This card takes the place of three older blocks on the vote page (the
+ * question, the two summaries, and "what do the votes mean here?"), which said
+ * the same thing three times at three lengths. A vote the effects layer has not
+ * reached keeps those blocks.
+ *
+ * Three things on the card come from three places and must not be confused.
+ * The **label** on each side ("Nothing changes", "The government is asked to
+ * act") is read off the formal wording by the pipeline — a model never chooses
+ * it. The **line** under it is written by a model from the vote's own section
+ * of the committee report, every statement in it quoted, and a second model
+ * that sees only the line and its quoted sentences has confirmed they state it;
+ * a vote with one line that did not pass is not exported at all. The
+ * **reasons** are the casemeta summaries the page has always shown.
+ *
+ * The side that proposes a change leads. Nine votes in ten are a Yes to
+ * rejecting motions, and there the counter-proposal is what the vote was about:
+ * "V and MP wanted the government to propose a ban; it lost 37–254; nothing
+ * changes" is how a reader thinks of it, not "Yes to nothing".
+ *
+ * The lines are in the present tense and never say "today": a line is read
+ * years after the vote, and each row says for itself whether it won.
+ *
+ * A row says "won" or "lost" and no figures. The figures stand once, in the
+ * result card beside this one; printed here too they were the same pair of
+ * numbers three times in one screen, twice of them reversed.
+ */
+import type { VoteEffects, EffectKind, EffectLine } from '../lib/data';
+import { fragmentOf } from '../lib/data';
+import { dateLong } from '../lib/format';
+import { useTranslations, type Lang } from '../i18n/ui';
+
+interface Props {
+  lang: Lang;
+  fx: VoteEffects;
+  outcome: 'Ja' | 'Nej' | null;
+  voteLabels: Record<string, string>;
+  /** alt_id → how the page already names that counter-proposal */
+  alts: Record<string, { label: string; partier: string[] }>;
+  /** each side's reasons, summarised from the report (casemeta) */
+  reasons: { ja: string | null; nej: Record<string, string> };
+  /** what an abstention means in this vote */
+  abstain: string | null;
+  /** the committee report as published by the Riksdag */
+  reportUrl: string | null;
+}
+const { lang, fx, outcome, voteLabels, alts, reasons, abstain, reportUrl } = Astro.props;
+const t = useTranslations(lang);
+const sv = lang === 'sv';
+const kindLabel = (k: EffectKind) => t(`fx.kind.${k}` as Parameters<typeof t>[0]);
+const requestNote = sv
+  ? 'En uppmaning till regeringen ändrar ingen lag i sig. Lagen ändras först om regeringen lägger ett förslag och riksdagen antar det.'
+  : 'A request to the government changes no law by itself. The law changes only if the government then proposes it and the Riksdag adopts it.';
+
+// With two counter-proposals on one point the final division was against one
+// of them, and the card cannot say which: it then calls neither a winner.
+const single = fx.no.length === 1;
+interface Row {
+  side: 'Ja' | 'Nej';
+  kind: EffectKind;
+  line: EffectLine;
+  who: string;
+  parties: string[];
+  won: boolean | null;
+  reasons: string | null;
+  when: boolean;
+}
+const yesRow: Row = {
+  side: 'Ja', kind: fx.yes.kind, line: fx.yes,
+  who: sv ? 'utskottets förslag' : "the committee's proposal", parties: [],
+  won: outcome === null ? null : outcome === 'Ja',
+  reasons: reasons.ja,
+  when: Boolean(fx.in_force) && (fx.yes.kind === 'law' || fx.yes.kind === 'proceeds'),
+};
+const noRows: Row[] = fx.no.map((n) => ({
+  side: 'Nej', kind: n.kind, line: n,
+  who: alts[n.alt_id]?.label ?? (sv ? 'motförslaget' : 'the counter-proposal'),
+  parties: alts[n.alt_id]?.partier ?? [],
+  won: outcome === 'Ja' ? false : outcome === 'Nej' && single ? true : null,
+  reasons: reasons.nej[n.alt_id] ?? null,
+  when: false,
+}));
+const yesKeepsThings = fx.yes.kind === 'no_change' || fx.yes.kind === 'noted';
+const rows = yesKeepsThings ? [...noRows, yesRow] : [yesRow, ...noRows];
+// "A request changes no law by itself" is said once, on the first row it
+// applies to: with a request on both sides it stood twice, four lines apart.
+const requestNoteAt = rows.findIndex((r) => r.kind === 'request');
+
+const verdict = (r: Row) =>
+  r.won === null ? null : r.won ? (sv ? 'Vann omröstningen' : 'Won the vote') : (sv ? 'Föll' : 'Lost');
+const reasonsLabel = (r: Row) =>
+  r.side === 'Ja'
+    ? (sv ? 'Utskottets skäl' : "The committee's reasons")
+    : (sv ? 'Skälen bakom motförslaget' : 'The reasons behind the counter-proposal');
+const means = sv ? 'innebär' : 'means';
+
+const quoted = [
+  ...(fx.before ? [{ k: sv ? 'Före omröstningen' : 'Before the vote', line: fx.before }] : []),
+  ...rows.map((r) => ({ k: `${voteLabels[r.side]}${r.side === 'Nej' && !single ? ` · ${r.who}` : ''}`, line: r.line })),
+];
+const sourceHref = (s: { text: string; frag: string[] | null }) =>
+  reportUrl && s.frag ? `${reportUrl}#:~:text=${fragmentOf(s.frag)}` : null;
+---
+
+<section class="fx">
+  <h2>{t('case.brief')}</h2>
+  <div class="card fx-card">
+    {fx.before && (
+      <div class="fx-row fx-before">
+        <p class="fx-kb">{sv ? 'Före omröstningen' : 'Before the vote'}</p>
+        <p class="fx-t">{fx.before[lang]}</p>
+      </div>
+    )}
+
+    {rows.map((r, at) => (
+      <div class="fx-row" data-side={r.side} data-won={r.won ? 'yes' : 'no'}>
+        {/* One column, top to bottom: whose side it is and whether it won, what
+            kind of decision it is, then the line. As a label column beside the
+            text, "Reservation 2 (S, V, C, MP)" wrapped to three lines and took
+            a fifth of the card's width from every line of the text. */}
+        <p class="fx-k">
+          <span class="fx-kl">
+            <span class="votechip" data-v={r.side}>{voteLabels[r.side]}</span> {means}{' '}
+            <span class="fx-who">{r.who}{r.parties.length > 0 && ` (${r.parties.join(', ')})`}</span>
+          </span>
+          {verdict(r) && <span class="fx-verdict" data-won={r.won ? 'yes' : 'no'}>{verdict(r)}</span>}
+        </p>
+        <div class="fx-b">
+          <p class="fx-kind" data-kind={r.kind}>{kindLabel(r.kind)}</p>
+          <p class="fx-t">{r.line[lang]}</p>
+          {r.when && fx.in_force && (
+            <p class="fx-when">{sv ? `Föreslagen att gälla från ${dateLong(lang, fx.in_force)}.` : `Proposed to apply from ${dateLong(lang, fx.in_force)}.`}</p>
+          )}
+          {at === requestNoteAt && <p class="fx-req">{requestNote}</p>}
+          {r.reasons && (
+            <details class="fx-why disc">
+              <summary>{reasonsLabel(r)}</summary>
+              <p>{r.reasons}</p>
+              <p class="muted fx-small">{t('case.briefNote')}</p>
+            </details>
+          )}
+        </div>
+      </div>
+    ))}
+
+    {/* The same sentence on every vote, so it closes the card as a line and
+        does not take a row. */}
+    {abstain && (
+      <p class="fx-abstain"><span class="votechip" data-v="Avstår">{voteLabels['Avstår']}</span> {abstain}</p>
+    )}
+  </div>
+
+  {/* That a model wrote the lines is said without a click; how it was checked,
+      and the sentences themselves, are one click away. */}
+  <details class="fx-src disc quiet">
+    <summary>
+      {sv
+        ? 'Skrivet av en AI-modell utifrån betänkandet och kontrollerat mot dess egna meningar — visa dem'
+        : 'Written by an AI model from the committee report and checked against its own sentences — show them'}
+    </summary>
+    <p class="muted fx-note">
+      {sv
+        ? 'Varje påstående bygger på en mening som står ordagrant i betänkandet, och en andra modell har kontrollerat raden mot enbart de meningarna. Vilket slags beslut det är läses ur förslagets formella lydelse, inte av en modell.'
+        : 'Every statement rests on a sentence that stands in the report word for word, and a second model has checked the line against those sentences alone. The kind of decision is read from the formal wording of the proposal, not by a model.'}
+    </p>
+    {quoted.map((x) => (
+      <div class="fx-srcgroup">
+        <p class="fx-srck">{x.k}</p>
+        <ul>
+          {x.line.sources.map((s) => (
+            <li>
+              <q lang="sv">{s.text}</q>
+              {sourceHref(s) && (
+                <a class="fx-open" href={sourceHref(s)} target="_blank" rel="noopener">{sv ? 'visa i betänkandet' : 'show in the report'}</a>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))}
+    {!sv && <p class="muted fx-small">Quoted in Swedish, as written in the report.</p>}
+  </details>
+</section>
+
+<style>
+  .fx { max-width: 46rem; }
+  .fx p { margin: 0; max-width: none; }
+  .fx > h2 { margin-top: 1.8rem; }
+  /* Rows run edge to edge, so the winning side's tint and the two quiet bands
+     (what held before, what an abstention is) frame the two choices between
+     them. With padding on the card the tint stopped short of both edges. */
+  .fx-card { padding: 0; overflow: hidden; }
+  .fx-row {
+    padding: 1rem 1.4rem 1.1rem calc(1.4rem - 4px); border-top: 1px solid var(--line-soft);
+    border-left: 4px solid transparent;
+  }
+  .fx-row:first-child { border-top: 0; }
+  .fx-before { background: var(--panel-2); }
+  .fx-row[data-won='yes'][data-side='Ja'] { border-left-color: var(--ja); background: #f1f7f2; }
+  .fx-row[data-won='yes'][data-side='Nej'] { border-left-color: var(--nej); background: #faf1ee; }
+  .fx-k {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.3rem 0.9rem; flex-wrap: wrap;
+    margin-bottom: 0.5rem !important; font-weight: 600; font-size: 0.9rem; line-height: 1.6; color: var(--ink-2);
+  }
+  .fx-kl { min-width: 0; }
+  .fx-k .votechip { margin-right: 0.2rem; }
+  .fx-who { font-weight: 400; color: var(--muted); }
+  .fx-kb {
+    margin-bottom: 0.3rem !important; font-size: 0.7rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--muted);
+  }
+  .fx-kind { font-family: var(--display); font-weight: 700; font-size: 1.14rem; line-height: 1.3; margin-bottom: 0.25rem !important; }
+  .fx-kind[data-kind='no_change'], .fx-kind[data-kind='noted'] { color: var(--ink-2); }
+  .fx-t { font-size: 0.97rem; line-height: 1.55; }
+  .fx-when { font-size: 0.88rem; color: var(--ink-2); margin-top: 0.25rem !important; }
+  .fx-req {
+    font-size: 0.84rem; line-height: 1.5; color: var(--ink-2);
+    margin-top: 0.4rem !important; padding: 0.4rem 0.65rem; background: #f4f1e6; border-radius: 6px;
+  }
+  .fx-verdict {
+    display: inline-flex; align-items: center; gap: 0.3rem; flex: none;
+    padding: 0.1rem 0.6rem; border-radius: 999px; white-space: nowrap;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em; line-height: 1.5;
+    background: #ecebe6; color: #5d5a52;
+  }
+  .fx-verdict[data-won='yes']::before { content: '✓'; }
+  .fx-row[data-side='Ja'] .fx-verdict[data-won='yes'] { background: #d3e7d7; color: #1f5a33; }
+  .fx-row[data-side='Nej'] .fx-verdict[data-won='yes'] { background: #f4d8d2; color: #8d2a24; }
+  .fx-why { margin-top: 0.6rem; }
+  .fx-why p { margin-top: 0.45rem !important; font-size: 0.9rem; line-height: 1.55; color: var(--ink-2); }
+  .fx-small { font-size: 0.78rem; font-style: italic; }
+  .fx-abstain {
+    padding: 0.6rem 1.4rem 0.62rem; border-top: 1px solid var(--line-soft); background: var(--panel-2);
+    font-size: 0.82rem; line-height: 1.5; color: var(--muted);
+  }
+  .fx-abstain .votechip { margin-right: 0.35rem; }
+  .fx-src { margin-top: 0.75rem; }
+  .fx-src > summary { font-size: 0.8rem; }
+  .fx-srcgroup { margin-top: 0.9rem; }
+  .fx-srck {
+    font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
+  }
+  /* quoted sentences, set as quotations: a rule down the side, no bullet */
+  .fx-src ul { list-style: none; margin: 0.35rem 0 0; padding: 0; }
+  .fx-src li {
+    margin: 0.45rem 0; padding-left: 0.85rem; border-left: 2px solid var(--line);
+    font-size: 0.88rem; line-height: 1.5; color: var(--ink-2);
+  }
+  .fx-open { margin-left: 0.4rem; white-space: nowrap; font-size: 0.8rem; }
+  .fx-note { font-size: 0.82rem; margin-top: 0.5rem !important; max-width: 74ch !important; }
+  @media (max-width: 640px) {
+    .fx-row { padding: 0.85rem 1rem 0.9rem calc(1rem - 4px); }
+    .fx-abstain { padding-inline: 1rem; }
+  }
+</style>
