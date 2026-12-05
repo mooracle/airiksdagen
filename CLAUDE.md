@@ -230,8 +230,12 @@ uv run aidag agent-ingest --run-id term2026-v1 --input <merged> \
   included: November 2026 renders "Regering: Ulf Kristersson (M+KD+L), stödparti:
   SD, övergångsregering sedan valet". No 2022–2026 vote falls in a caretaker
   period, so older prompts did not move (`verify prompts`).
-- On the day a government takes office, `uv run aidag export-terms` — it reads as
-  planned until then.
+- A government that is elected and not yet in office carries `start_planned` on its
+  row, and the site says "is due to take office". The day it has taken office and a
+  source says so: take the flag off the row, move the open term's `as_of` to the day
+  of the check, then `uv run aidag export-terms`. The export alone changes nothing —
+  it speaks from `as_of`, not from the wall clock, so the same registry writes the
+  same bytes on any day. Kristersson II: done 2026-12-05, for 4 December.
 
 ### Votes, decisions, and what kind of decision
 
@@ -454,6 +458,15 @@ Things here that failed without raising anything, each with a guard now:
 Text fragments are not applied to a navigation an extension starts, so a link
 "that does nothing" under browser automation proves nothing. Click a real link.
 
+**Open: the quote links on a vote page still choose their words on the site side.**
+`quoteFragment` takes the first and last words of the quote and has no page to look
+in. Measured on the sitting term (2026-12-04): 10 of 390 links open at an earlier
+paragraph that begins with the same words — "Sverigedemokraterna går till val på …",
+"Vi vill bygga ett samhälle …" — and mark everything from there down to the quote.
+The deep-link sweep in `site/tests/corpus.test.mjs` asks only whether each term is
+on the page, so it passes them. The fix is the one the card got: the export picks
+the words against the page (`fragment_for`) and writes them on the citation.
+
 The reports come from `data/raw/betankande/` (local-only, 883 files). `export-effects`
 never fetches: where a report is absent its sentences are exported without a link.
 
@@ -483,8 +496,8 @@ Roles: `h1 h2 h3 para bullet label toc caption unreadable`.
 **The numbers in this section are the 23 documents full-v4 cites, and those are
 pinned** (`extract_corpus.PINNED`): their extraction is byte for byte what the
 committed citations were verified against, and every rule added since is behind
-`docx.extract(revised=True)`, which they never take. The corpus is now 48 documents,
-31 of them extracted: the eight 2026 manifestos came in for the sitting term
+`docx.extract(revised=True)`, which they never take. The corpus is now 50 documents,
+33 of them extracted: two second documents (below), and the eight 2026 manifestos, which came in for the sitting term
 (`data/corpus/pdf/valmanifest-2026-*.pdf`), with SND's own text rendition kept in
 `data/corpus/rendition/` as the yardstick for the ±5% prose-word check — `frozen/`
 has no copy of a document no earlier run was served. A manifesto belongs to a term:
@@ -508,9 +521,83 @@ What the revised reading does, each found in one of the eight and held in
   pages than in the body. `mid_clause_cuts` leaves a verbatim-repeated line out for
   the same reason: a cut is a piece of one sentence and cannot recur.
 
-Known and left: C's and L's printed contents lists are set as ordinary headings and
-stay on the page (`KEEPS_A_PRINTED_LIST`); a few paragraphs open lowercase at a column
+Known and left: C's and L's printed contents lists, and the five pages of contents
+that open M's action programme, are set as ordinary headings and paragraphs and
+stay on the page (`KEEPS_A_PRINTED_LIST`); SD's September manifesto loses the number
+of two of its 68 reform headings to a block of its own ("Statliga psykiatrihem" for
+"1. Statliga psykiatrihem"); a few paragraphs open lowercase at a column
 or page break (M 9, L 10, S 3); SD has one "EUsamarbete" from a hyphenated line end.
+
+**Two parties' plan is two documents of one kind, and one term is read against
+both** (`config.PLAN_SUPPLEMENTS`, 2026-12-04). Checking each party's documents
+against SND's own listing and the parties' sites found the corpus current in every
+case but two:
+
+- **M's party programme is two documents by the party's own account** — the
+  action programme adopted in Västerås on 23–26 October 2025 "utgör tillsammans
+  med idéprogrammet Moderaternas partiprogram". The corpus held the idéprogram
+  alone. `handlingsprogram-m-2025`: 85 pages, 685 blocks; M's agent now reads
+  56,167 words where it read 26,570.
+- **SD went to the 2026 election on two texts with no sentence in common**: the
+  July "Valplattform", which SND files and `valmanifest-2026-sd` holds, and the
+  "Valmanifest 2026" of 7 September, 68 numbered reforms.
+  `valmanifest-2026-sd-september`: 19 pages, 292 blocks.
+
+A second document is served when three things hold — the party, the date, and
+**the term** (`corpus.supplements_at`), and the third is not derived from the
+other two: a term is listed when its run was decided with the document.
+2026–2030 is; November was re-run for M and SD the day the texts came in (26
+decisions). 2022–2026 is not, and is not re-run (the user, 2026-12-04, "at least
+for now"): M's 755 decisions on votes from 26 October 2025 stand as read against
+the manifesto and the idéprogram, `/om/` says so, and a rule by date alone would
+have told `verify simulate` and the document pages that they were shown a text no
+agent of that run saw. `TestSecondDocuments` holds both terms.
+
+What a second document of a kind touches, each found by following one citation
+through and none of it raised by anything:
+
+- **The agent cites a kind, not a document** — the schema names kinds, and a kind
+  of its own for one party would change it for all eight. The second block carries
+  the same tag with `del="handlingsprogram"` / `del="valmanifest 7 september"`,
+  after the first of its kind. The role text is unchanged; p6 is one prompt.
+- **`{kind: text for ...}` keeps the last of a kind.** `verify simulate` and
+  `repair-citations` both built what a party was shown that way: every quote from
+  the first document would have failed as invented, or been rewritten as a
+  paraphrase of the second. Both read `corpus.texts_by_kind`.
+- **Which of the two a quote stands in is decided by the quote**
+  (`migrate_quotes.resolve_slug(kind, code, datum, quote)`): the second document
+  when its text holds the quote and the first one's does not. `anchors`,
+  `migrate-quotes` and `repair` pass the quote; the export writes the answer on
+  the citation as `doc` (`export_site.second_document`), only where it is the
+  second document, so no file of 2022–2026 changes. The site has no text to look
+  in: `citationDocSlug` takes `cit.doc` and decides nothing.
+- **`context_key` carries a marker** (`hp2025`, `vm0907`), so a party's cases with
+  and without the text never share a system file.
+- **A party whose documents changed is re-run on every vote of the term, and only
+  that party**: `sim-prune --run-id <run> --case <vid>… --party M --party SD`. The
+  prune takes the English translations *and the stance-recheck verdicts* of what it
+  removes — both are keyed on the cid and "done" means "cid present", so a verdict
+  left standing is reported as the check of the decision that replaces it, and
+  that decision is never issued to a judge.
+- **On the site** a second document is its term's plan and no other's
+  (`data.ts` `planTermOf`, from `meta.plan_supplements`); the programme in force
+  reads "N votes · also the plan for 2026–2030", because with only the manifesto
+  labelled "the plan" the list said the sitting term was read against one document.
+
+Re-running November moved 5 of the 26 readings, all of them low-confidence
+inferences and none of the five explicit ones; 18 of M's 48 quotes come from the
+action programme and 13 of SD's 50 from the September manifesto. One run of each,
+so how much of that is the text and how much is a second reading of the same
+prompt is not measured.
+
+What was looked at and left out: S's "Valplattform" of February 2026 (four pages,
+superseded by the September "Valprogram" the corpus holds), the "Valplattform
+2026" on centerpartiet.se (Region Jönköping's), and V's short manifesto of 8
+September 2026, which was not found on the party's site.
+
+A search engine's summary dated SVT's November 2019 reports on SD's new
+principprogram as 2025. Open the article and read its date before believing a
+party has adopted a new programme.
 
 **`frozen/` is a version split, not a fallback.** `corpus._text()` reads `frozen/`
 whenever `prompt_version < "p6"` — full-v2 (p4) and full-v3 (p5) were generated from
@@ -765,6 +852,7 @@ uv run aidag undecidable-report                      # split by reason, with evi
 uv run aidag casemeta-prepare --only <vid> ...       # re-issue an already-built case
 uv run aidag casemeta-ingest --input <dir> --replace # ...ingest needs --replace, or it no-ops
 uv run aidag sim-prune --run-id full-v4 --case <vid> --undecidable [--dry-run]
+uv run aidag sim-prune --run-id <run> --case <vid>... --party M   # that party's documents changed
 ```
 
 `casemeta-ingest` is append-only and **first-wins**; without `--replace` a repair

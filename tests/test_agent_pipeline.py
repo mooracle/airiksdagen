@@ -118,7 +118,7 @@ class TestKnownUnrecoverableCitations:
         """Pin slug resolution so the guard is tested, not `program_at`'s dates."""
         import aidag.migrate_quotes as mq
 
-        monkeypatch.setattr(mq, "resolve_slug", lambda kind, code, datum: self.SLUG)
+        monkeypatch.setattr(mq, "resolve_slug", lambda kind, code, datum, quote="": self.SLUG)
 
     def _decision(self, quote=None):
         return {
@@ -195,7 +195,7 @@ class TestKnownUnrecoverableCitations:
         were never re-extracted, so nothing about them can be on the list."""
         import aidag.migrate_quotes as mq
 
-        monkeypatch.setattr(mq, "resolve_slug", lambda kind, code, datum: None)
+        monkeypatch.setattr(mq, "resolve_slug", lambda kind, code, datum, quote="": None)
         d = self._decision()
         assert repair_decision(d, self.CORPUS, "2023-04-12", self._known()) == (0, 1, 0)
 

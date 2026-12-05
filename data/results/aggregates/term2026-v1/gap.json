@@ -3,8 +3,8 @@
  "n_decided": 100,
  "tiers": {
   "explicit": 10,
-  "extrapolated": 29,
-  "off_axis": 65
+  "extrapolated": 34,
+  "off_axis": 60
  },
  "headline": {
   "n": 10,
@@ -28,33 +28,33 @@
    }
   },
   "extrapolated": {
-   "n": 29,
-   "gap": 7,
-   "aligned": 22,
-   "gap_rate": 0.2414,
+   "n": 34,
+   "gap": 10,
+   "aligned": 24,
+   "gap_rate": 0.2941,
    "direction": {
-    "plan_nej_voted_ja": 5,
-    "plan_ja_voted_nej": 2
+    "plan_nej_voted_ja": 6,
+    "plan_ja_voted_nej": 4
    }
   },
   "off_axis": {
-   "n": 61,
+   "n": 56,
    "gap": 25,
-   "aligned": 36,
-   "gap_rate": 0.4098,
+   "aligned": 31,
+   "gap_rate": 0.4464,
    "direction": {
-    "plan_nej_voted_ja": 25,
-    "plan_ja_voted_nej": 0
+    "plan_nej_voted_ja": 24,
+    "plan_ja_voted_nej": 1
    }
   },
   "all": {
    "n": 100,
-   "gap": 34,
-   "aligned": 66,
-   "gap_rate": 0.34,
+   "gap": 37,
+   "aligned": 63,
+   "gap_rate": 0.37,
    "direction": {
     "plan_nej_voted_ja": 32,
-    "plan_ja_voted_nej": 2
+    "plan_ja_voted_nej": 5
    }
   }
  },
@@ -139,20 +139,20 @@
    },
    "all_tiers": {
     "n": 13,
-    "gap": 4,
-    "aligned": 9,
-    "gap_rate": 0.3077,
+    "gap": 5,
+    "aligned": 8,
+    "gap_rate": 0.3846,
     "direction": {
-     "plan_nej_voted_ja": 4,
-     "plan_ja_voted_nej": 0
+     "plan_nej_voted_ja": 3,
+     "plan_ja_voted_nej": 2
     }
    },
    "tiers": {
     "explicit": 3,
-    "extrapolated": 0,
-    "off_axis": 10
+    "extrapolated": 5,
+    "off_axis": 5
    },
-   "stodjer_rate": 0.4615,
+   "stodjer_rate": 0.2308,
    "validity": {
     "coverage": {
      "explicit": {
@@ -165,31 +165,31 @@
      },
      "not_covered": {
       "n": 1,
-      "gap_rate": 0.0
+      "gap_rate": 1.0
      }
     },
     "confidence": {
      "high": {
-      "n": 3,
+      "n": 2,
       "gap_rate": 0.0
      },
      "low": {
-      "n": 8,
-      "gap_rate": 0.25
+      "n": 6,
+      "gap_rate": 0.5
      },
      "medium": {
-      "n": 2,
-      "gap_rate": 1.0
+      "n": 5,
+      "gap_rate": 0.4
      }
     },
     "plan_tacker_utskottets_skal": {
      "ja": {
-      "n": 2,
-      "gap_rate": 0.0
+      "n": 7,
+      "gap_rate": 0.4286
      },
      "nej": {
-      "n": 11,
-      "gap_rate": 0.3636
+      "n": 6,
+      "gap_rate": 0.3333
      }
     }
    },
@@ -202,7 +202,11 @@
     },
     "confidence": {
      "high": {
-      "n": 3,
+      "n": 2,
+      "gap_rate": 0.0
+     },
+     "medium": {
+      "n": 1,
       "gap_rate": 0.0
      }
     },
@@ -232,12 +236,12 @@
    },
    "all_tiers": {
     "n": 13,
-    "gap": 0,
-    "aligned": 13,
-    "gap_rate": 0.0,
+    "gap": 2,
+    "aligned": 11,
+    "gap_rate": 0.1538,
     "direction": {
-     "plan_nej_voted_ja": 0,
-     "plan_ja_voted_nej": 0
+     "plan_nej_voted_ja": 1,
+     "plan_ja_voted_nej": 1
     }
    },
    "tiers": {
@@ -253,11 +257,11 @@
       "gap_rate": 0.0
      },
      "inferred": {
-      "n": 9,
-      "gap_rate": 0.0
+      "n": 10,
+      "gap_rate": 0.2
      },
      "not_covered": {
-      "n": 2,
+      "n": 1,
       "gap_rate": 0.0
      }
     },
@@ -268,7 +272,7 @@
      },
      "low": {
       "n": 8,
-      "gap_rate": 0.0
+      "gap_rate": 0.25
      },
      "medium": {
       "n": 3,
@@ -282,7 +286,7 @@
      },
      "nej": {
       "n": 10,
-      "gap_rate": 0.0
+      "gap_rate": 0.2
      }
     }
    },
@@ -722,41 +726,41 @@
     "gap_rate": 0.2
    },
    "inferred": {
-    "n": 80,
-    "gap_rate": 0.3875
+    "n": 81,
+    "gap_rate": 0.4074
    },
    "not_covered": {
-    "n": 10,
-    "gap_rate": 0.1
+    "n": 9,
+    "gap_rate": 0.2222
    }
   },
   "confidence": {
    "high": {
-    "n": 15,
-    "gap_rate": 0.2
+    "n": 14,
+    "gap_rate": 0.2143
    },
    "low": {
-    "n": 47,
-    "gap_rate": 0.3404
+    "n": 45,
+    "gap_rate": 0.4222
    },
    "medium": {
-    "n": 38,
-    "gap_rate": 0.3947
+    "n": 41,
+    "gap_rate": 0.3659
    }
   },
   "plan_tacker_utskottets_skal": {
    "ja": {
-    "n": 35,
-    "gap_rate": 0.2286
+    "n": 40,
+    "gap_rate": 0.275
    },
    "nej": {
-    "n": 65,
-    "gap_rate": 0.4
+    "n": 60,
+    "gap_rate": 0.4333
    }
   }
  },
  "stance_skew": {
-  "stodjer_rate": 0.5192,
+  "stodjer_rate": 0.4904,
   "n_cases_all_parties": 13,
   "unanimous_stodjer": 0,
   "unanimous_avvisar": 0,

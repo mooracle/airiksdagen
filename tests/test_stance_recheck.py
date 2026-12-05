@@ -138,3 +138,53 @@ class TestPruneRefusesAmbiguousWork:
 
         with pytest.raises(ValueError, match="refusing to prune nothing"):
             prune("full-v4")
+
+
+class TestPruneTakesWhatHangsOnTheDecision:
+    """A party whose documents changed is re-run on every one of its votes. The
+    other seven decisions on each vote stay, and everything keyed on a removed
+    decision goes with it — a translation or a verdict left behind would be
+    read as belonging to the decision that replaces it."""
+
+    VID = "A4FFC05D-04B4-4139-A9EB-A0ED698B0443"
+
+    def _run(self, tmp_path, monkeypatch):
+        from aidag import simulate, translate
+
+        monkeypatch.setattr(simulate, "RESULTS_DIR", tmp_path)
+        monkeypatch.setattr(sr, "RESULTS_DIR", tmp_path)
+        monkeypatch.setattr(translate, "TRANSLATIONS_DIR", tmp_path / "translations")
+        # prune refuses a vote it does not know, and reads that from
+        # cases.parquet — which CI does not have. One row of its own.
+        import polars as pl
+
+        processed = tmp_path / "processed"
+        processed.mkdir()
+        pl.DataFrame({"votering_id": [self.VID]}).write_parquet(processed / "cases.parquet")
+        monkeypatch.setattr(simulate, "PROCESSED_DIR", processed)
+        sim = tmp_path / "simulations" / "r"
+        sim.mkdir(parents=True)
+        (tmp_path / "translations" / "r").mkdir(parents=True)
+        (tmp_path / "recheck" / "r").mkdir(parents=True)
+        cids = []
+        for code in ("M", "SD", "C"):
+            d = {**DECISION, "parti": code, "votering_id": self.VID}
+            (sim / f"{code}.jsonl").write_text(json.dumps(d, ensure_ascii=False) + "\n")
+            cids.append(sr._cid(d))
+        for path in (translate.decisions_path("r"), sr.stances_path("r")):
+            path.write_text("".join(json.dumps({"cid": c}) + "\n" for c in cids))
+        return simulate, translate, sim
+
+    def test_only_the_named_partys_decision_goes(self, tmp_path, monkeypatch):
+        simulate, translate, sim = self._run(tmp_path, monkeypatch)
+        assert simulate.prune("r", cases=[self.VID], parties=["M", "SD"]) == 2
+        assert (sim / "C.jsonl").read_text().strip() and not (sim / "M.jsonl").read_text().strip()
+        left = lambda p: [json.loads(x)["cid"].split(":")[0] for x in p.read_text().splitlines()]
+        assert left(translate.decisions_path("r")) == ["C"]
+        assert left(sr.stances_path("r")) == ["C"], "a verdict on a removed decision was left standing"
+
+    def test_a_dry_run_writes_nothing(self, tmp_path, monkeypatch):
+        simulate, translate, sim = self._run(tmp_path, monkeypatch)
+        before = {p: p.read_text() for p in sorted(tmp_path.rglob("*.jsonl"))}
+        assert simulate.prune("r", cases=[self.VID], parties=["M"], dry_run=True) == 1
+        assert {p: p.read_text() for p in sorted(tmp_path.rglob("*.jsonl"))} == before

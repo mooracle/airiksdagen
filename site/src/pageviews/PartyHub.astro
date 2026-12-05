@@ -10,7 +10,7 @@
  */
 import Base from '../layouts/Base.astro';
 import PartyBadge from '../components/PartyBadge.astro';
-import { getMeta, citationIndexTerm, corpusDocsByParty, corpusCitationStats, manifestoTermOf } from '../lib/data';
+import { getMeta, citationIndexTerm, corpusDocsByParty, corpusCitationStats, planTermOf, programmeInForce } from '../lib/data';
 import { docTitle } from '../lib/doctext';
 import {
   chamberSeats, currentTerm, formedGovernment, listTermsNewestFirst, previousTerm,
@@ -111,9 +111,15 @@ const latest = latestTerm
 
 // Same grouping and counts as the term record and the party index.
 const cites = corpusCitationStats();
-// cited documents, and the manifesto of a term the citation index does not
-// cover yet — the sitting Riksdag's plan is the party's document from day one
-const planOf = (slug: string) => (cites.has(slug) ? null : manifestoTermOf(slug));
+// cited documents, and what a term the citation index does not cover yet is
+// read against — the sitting Riksdag's plan is the party's document from day
+// one: its manifesto, and a second document where the party's plan is two texts
+const planOf = (slug: string) => (cites.has(slug) ? null : planTermOf(slug));
+// The programme in force carries the counts of the term the index covers AND is
+// half of the sitting term's plan. Labelled "the plan" on the manifesto alone,
+// the list read as if the sitting term were measured against one document.
+const alsoPlanOf = (slug: string) =>
+  slug === programmeInForce(code) && cites.has(slug) && now.id !== citationIndexTerm()?.id ? now : null;
 const docs = (corpusDocsByParty(meta.hemicycle_order).byParty[code] ?? []).filter((s) => cites.has(s) || planOf(s));
 const indexTerm = citationIndexTerm();
 const partyName = (c: string): string => meta.parties[c.toUpperCase()]?.name ?? c.toUpperCase();
@@ -225,7 +231,9 @@ const desc = `${standing} ${sv
             <a href={localePath(lang, `/dokument/${slug}/`)}>{docLabel(slug)}</a>
             <span class="muted"> · {planOf(slug)
               ? (sv ? `planen för ${termLabel(planOf(slug)!.id)}` : `the plan for ${termLabel(planOf(slug)!.id)}`)
-              : count(lang, cites.get(slug)!.votes, 'vote')}</span>
+              : count(lang, cites.get(slug)!.votes, 'vote')}{alsoPlanOf(slug) && (sv
+                ? ` · också planen för ${termLabel(alsoPlanOf(slug)!.id)}`
+                : ` · also the plan for ${termLabel(alsoPlanOf(slug)!.id)}`)}</span>
           </li>
         ))}
       </ul>

@@ -250,13 +250,41 @@ def index_for(slug: str) -> DocIndex:
     return DocIndex(slug=slug, served=served, spans=spans, postings=dict(postings))
 
 
-def resolve_slug(kind: str, code: str, datum: str) -> str | None:
+@lru_cache(maxsize=None)
+def _served_ws(slug: str) -> str:
+    from aidag.corpus import normalize
+
+    return _normalize_ws(normalize((CORPUS_DIR / f"{slug}.txt").read_text(encoding="utf-8")))
+
+
+def resolve_slug(kind: str, code: str, datum: str, quote: str = "") -> str | None:
     """The document slug a citation of `kind` by `code` on `datum` refers to.
 
     None when the class is outside this migration: budgetmotioner and Tidöavtalet
     were not re-extracted, so their quotes still match, and a class no version
     serves is not this pass's to judge.
+
+    A kind is one document for a party and a date, except where the party's plan
+    is two texts (`corpus.supplements_at`). A citation records the kind and the
+    quote and nothing else, so there the quote decides: the second document when
+    its text holds the quote and the first one's does not. Without a quote, or
+    with one both hold, the first — which is every citation made before a second
+    document existed.
     """
+    primary = _resolve_primary(kind, code, datum)
+    if quote and datum:
+        from aidag.corpus import supplements_at
+
+        q = _normalize_ws(quote)
+        for slug, d in supplements_at(code, datum):
+            if d["part_of"] != kind or q not in _served_ws(slug):
+                continue
+            if primary is None or q not in _served_ws(primary):
+                return slug
+    return primary
+
+
+def _resolve_primary(kind: str, code: str, datum: str) -> str | None:
     from aidag.corpus import program_at
 
     if kind == "valmanifest":
@@ -349,7 +377,7 @@ def migrate_decision(
             # code alone, so the undated vote would sail past unremarked.
             out["unresolved"] += 1
             continue
-        slug = resolve_slug(c["document"], d["parti"], datum)
+        slug = resolve_slug(c["document"], d["parti"], datum, quote)
         if slug is None:
             if c["document"] in MIGRATED_CLASSES:
                 # Dated, but earlier than every edition of the class it names.

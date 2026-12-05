@@ -371,7 +371,21 @@ def ingest(run_id: str, input_path: str, model: str) -> None:
     alignment against its Swedish source before it is written.
     """
     data = json.loads(open(input_path).read())
+    # The file the Workflow tool itself writes wraps the script's return value
+    # ({summary, logs, result: {...}}). Read as the result it has no units, and
+    # the ingest then printed "ingested 0 case + 0 decision translations" and
+    # exited 0 — a no-op that reads as a finished one, with 26 decisions left in
+    # Swedish on the English site.
+    if isinstance(data, dict) and isinstance(data.get("result"), dict) and not (
+        {"cases", "decisions", "cases_chunks", "decisions_chunks"} & set(data)
+    ):
+        data = data["result"]
     data = _flatten_chunks(data)
+    if not (data.get("cases") or data.get("decisions")):
+        raise ValueError(
+            f"{input_path}: no translation units in it — expected a workflow result "
+            "with cases/decisions (or cases_chunks/decisions_chunks)"
+        )
     now = datetime.now(timezone.utc).isoformat()
 
     cases_by_vid = {

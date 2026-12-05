@@ -37,13 +37,16 @@ SLUGS = ec.cited_slugs()
 
 class TestScope:
     def test_the_scope_is_every_document_p6_can_cite(self):
-        """Eight valmanifest per registered term + 15 partiprogram editions."""
+        """Eight valmanifest per registered term + 15 partiprogram editions + the
+        second documents of the two parties whose plan is two texts."""
         from aidag import terms
 
         assert len(ec.manifesto_slugs()) == 8 * len(terms.TERMS)
         assert len(ec.program_slugs()) == 15
-        assert len(SLUGS) == 31
-        assert set(SLUGS) == set(ec.manifesto_slugs()) | set(ec.program_slugs())
+        assert len(SLUGS) == 33
+        assert set(SLUGS) == (
+            set(ec.manifesto_slugs()) | set(ec.program_slugs()) | set(ec.supplement_slugs())
+        )
 
     def test_the_documents_full_v4_cites_are_pinned(self):
         """The 23 whose bytes 78,534 committed citations are substrings of. A
@@ -51,7 +54,7 @@ class TestScope:
         assert len(ec.PINNED) == 23 and ec.PINNED < set(SLUGS)
         assert {s for s in SLUGS if s not in ec.PINNED} == {
             f"valmanifest-2026-{c.lower()}" for c in ec.PARTY_CODES
-        }
+        } | set(ec.supplement_slugs())
 
     def test_the_out_of_scope_documents_are_untouched(self):
         """Budgetmotioner and Tidöavtalet have no source PDF this path can read.
@@ -227,9 +230,9 @@ class TestInterlocks:
         assert (CORPUS_DIR / "valmanifest-2022-kd.txt").read_bytes() == before
 
     def test_an_out_of_scope_slug_is_rejected(self):
-        with pytest.raises(ValueError, match="not one of the 31 cited"):
+        with pytest.raises(ValueError, match="not one of the 33 cited"):
             ec.run(slug="tidoavtalet-2022")
-        with pytest.raises(ValueError, match="not one of the 31 cited"):
+        with pytest.raises(ValueError, match="not one of the 33 cited"):
             ec.run(slug="budgetmotion-v-202223")
 
     def test_force_does_not_re_download_the_pdf_a_block_file_derives_from(self, capsys):
@@ -331,3 +334,198 @@ class TestProvenance:
         assert meta["source"] == "text"
         assert "no usable text layer" in meta["note"]
         assert "textrendition" in _committed("valmanifest-2022-c").split("\n", 1)[0]
+
+
+class TestSecondDocuments:
+    """Two parties' plan is two texts, and one term is read against both.
+
+    `config.PLAN_SUPPLEMENTS`: the Moderates' action programme (with the
+    idéprogram it *is* the party programme, in the party's own words) and SD's
+    September manifesto (the corpus held only the July platform SND files).
+    2026–2030 is served them; 2022–2026 was decided without them and is not
+    re-run, so it must never be shown as read against them.
+    """
+
+    SUPPLEMENTS = ec.supplement_slugs()
+    SECOND = [("M", "handlingsprogram-m-2025", "partiprogram"),
+              ("SD", "valmanifest-2026-sd-september", "valmanifest")]
+
+    def test_the_registry_is_the_two_documents(self):
+        from aidag import terms
+        from aidag.config import PLAN_SUPPLEMENTS
+
+        assert self.SUPPLEMENTS == ["handlingsprogram-m-2025", "valmanifest-2026-sd-september"]
+        for d in PLAN_SUPPLEMENTS.values():
+            # the kind an agent cites it as is one the p6 schema already names
+            assert d["part_of"] in corpus.DOCS_P6
+            assert set(d["terms"]) <= {t.id for t in terms.TERMS}
+            assert "2022-2026" not in d["terms"], "the closed term was not re-run"
+
+    @pytest.mark.parametrize("slug", SUPPLEMENTS)
+    def test_the_cached_pdf_is_the_registered_edition(self, slug):
+        import hashlib
+
+        from aidag.config import PLAN_SUPPLEMENTS
+        from aidag.fetch_corpus import cached_pdf
+
+        pdf = cached_pdf(slug)
+        assert pdf.exists(), f"{pdf}: run `uv run aidag fetch-corpus`"
+        assert hashlib.sha256(pdf.read_bytes()).hexdigest() == PLAN_SUPPLEMENTS[slug]["sha256"]
+
+    @pytest.mark.parametrize("slug", SUPPLEMENTS)
+    def test_the_committed_blocks_are_what_the_pdf_extracts_to(self, slug):
+        """The quotes of a term rest on these bytes from the day it is served."""
+        blocks, meta = ec.extract_one(slug)
+        on_disk = json.loads(ec.blocks_path(slug).read_text())
+        assert on_disk["blocks"] == [b.to_dict() for b in blocks]
+        assert on_disk["source"] == "pdf" and on_disk["pages"] == meta["pages"]
+
+    def test_the_action_programme_says_it_was_adopted(self):
+        """The file on the party's site is named 'Proposition 1' — the board's
+        proposal — and that name alone would not make it the party's programme."""
+        text = corpus.normalize(_committed("handlingsprogram-m-2025"))
+        assert "Antagen vid Moderaternas arbetsstämma, Västerås, 23-26 oktober 2025" in text
+        # the running head of all 84 inner pages is furniture, not 84 lines of text
+        assert text.count("Proposition 1 - Moderaternas handlingsprogram") == 0
+        assert 28_000 < len(text.split()) < 31_000
+
+    def test_the_september_manifesto_is_the_68_reforms(self):
+        blocks = json.loads(ec.blocks_path("valmanifest-2026-sd-september").read_text())["blocks"]
+        assert sum(1 for b in blocks if b["role"] == "h2") == 68
+        # and it is another text than the platform the corpus holds as SD's manifesto
+        held = corpus.normalize(_committed("valmanifest-2026-sd"))
+        paras = [b["text"] for b in blocks if b["role"] == "para"]
+        assert len(paras) > 60 and not [p for p in paras if p in held]
+
+    @pytest.mark.parametrize("code,slug,kind", SECOND)
+    def test_the_sitting_term_is_read_against_both(self, code, slug, kind):
+        docs = corpus.documents_for(code, "2026-11-25", "2026/27", "", "p6")
+        kinds = [k for k, _tag, _text in docs]
+        assert sorted(kinds) == sorted(["valmanifest", "partiprogram", kind])
+        # the second of a kind follows the first, under the same tag, told apart by `del`
+        first, second = [(tag, text) for k, tag, text in docs if k == kind]
+        assert " del=" not in first[0] and " del=" in second[0]
+        assert first[0].split(" ")[0] == second[0].split(" ")[0]
+        assert second[1] == corpus.normalize(_committed(slug))
+        # and a quote of either is a quote of that kind
+        both = corpus.texts_by_kind(code, "2026-11-25", "2026/27", "", "p6")[kind]
+        assert first[1] in both and second[1] in both
+
+    @pytest.mark.parametrize("code,slug,kind", SECOND)
+    def test_the_closed_term_is_not(self, code, slug, kind):
+        """Every date of 2022–2026 on which the text already existed. M's
+        programme predates ten months of that term; a rule by date alone would
+        claim 755 decisions were shown it."""
+        own = [
+            b["text"]
+            for b in json.loads(ec.blocks_path(slug).read_text())["blocks"]
+            if b["role"] == "para" and len(b["text"]) > 200
+        ]
+        for datum in ("2025-10-27", "2026-06-17", "2026-08-13"):
+            docs = corpus.documents_for(code, datum, "2025/26", "", "p6")
+            assert [k for k, _tag, _text in docs] == ["valmanifest", "partiprogram"]
+            shown = "\n".join(text for _k, _tag, text in docs)
+            assert not [p for p in own[:40] if p in shown]
+            assert corpus.supplements_at(code, datum, "2025/26") == []
+
+    def test_no_other_party_and_no_other_key_moved(self):
+        for code in ec.PARTY_CODES:
+            n = len(corpus.documents_for(code, "2026-11-25", "2026/27", "", "p6"))
+            assert n == (3 if code in ("M", "SD") else 2), code
+        assert corpus.context_key("M", "2026-11-25", "2026/27", "", "p6") == "M-2021-m2026-hp2025-tido"
+        assert corpus.context_key("SD", "2026-11-25", "2026/27", "", "p6") == "SD-2023-m2026-vm0907-tido"
+        assert corpus.context_key("S", "2026-11-25", "2026/27", "", "p6") == "S-2025-m2026"
+        assert corpus.context_key("M", "2026-06-17", "2025/26", "", "p6") == "M-2021-tido"
+
+    @pytest.mark.parametrize("code,slug,kind", SECOND)
+    def test_a_quote_finds_its_own_document(self, code, slug, kind):
+        """A citation records the kind and the quote. Where a kind is two
+        documents the quote decides, and only there."""
+        from aidag.migrate_quotes import resolve_slug
+
+        first = resolve_slug(kind, code, "2026-11-25")
+        assert first and first != slug
+        para = next(
+            b["text"]
+            for b in json.loads(ec.blocks_path(slug).read_text())["blocks"]
+            if b["role"] == "para" and len(b["text"]) > 200
+        )
+        assert resolve_slug(kind, code, "2026-11-25", para[:160]) == slug
+        own = next(
+            b["text"]
+            for b in json.loads(ec.blocks_path(first).read_text())["blocks"]
+            if b["role"] == "para" and len(b["text"]) > 200
+        )
+        assert resolve_slug(kind, code, "2026-11-25", own[:160]) == first
+        # in the closed term the same words are a quote of nothing but the first
+        assert resolve_slug(kind, code, "2026-06-17", para[:160]) != slug
+
+    def test_an_unregistered_edition_is_refused(self, monkeypatch):
+        from aidag import fetch_corpus
+
+        monkeypatch.setattr(fetch_corpus, "source_pdf_bytes", lambda slug: b"%PDF-1.6 another edition")
+        with pytest.raises(ValueError, match="not the registered edition"):
+            ec.extract_slug("handlingsprogram-m-2025")
+
+
+class TestAKindCanBeTwoDocuments:
+    """`{kind: text for ...}` keeps the last of a kind. Both readers of what a
+    party was shown were built that way, and with a second document every quote
+    from the first would have failed as invented — or been rewritten as a
+    paraphrase of the second."""
+
+    def test_verification_and_repair_read_every_document_of_a_kind(self):
+        import inspect
+
+        from aidag import repair, simulate
+
+        for module in (simulate, repair):
+            src = inspect.getsource(module)
+            assert "texts_by_kind(" in src and "documents_for(" not in src, module.__name__
+
+    def test_a_quote_from_the_first_document_still_verifies(self):
+        both = corpus.texts_by_kind("M", "2026-11-25", "2026/27", "", "p6")["partiprogram"]
+        for slug in ("partiprogram-m-2021", "handlingsprogram-m-2025"):
+            lines = [x for x in corpus.normalize(_committed(slug)).split("\n") if len(x) > 200]
+            assert lines[3] in both
+
+
+class TestTheExportSaysWhichDocument:
+    """The site links a quote to the page that holds it and has no text to look
+    in, so the export decides — and only for a quote of a second document."""
+
+    def _para(self, slug):
+        return next(
+            b["text"]
+            for b in json.loads(ec.blocks_path(slug).read_text())["blocks"]
+            if b["role"] == "para" and len(b["text"]) > 200
+        )[:160]
+
+    def test_a_quote_of_the_second_document_is_marked(self):
+        from aidag.export_site import second_document
+
+        for code, slug, kind in TestSecondDocuments.SECOND:
+            cit = {"document": kind, "quote": self._para(slug)}
+            assert second_document(cit, code, "2026-11-25") == slug
+
+    def test_nothing_else_is(self):
+        from aidag.export_site import second_document
+
+        own = {"document": "partiprogram", "quote": self._para("partiprogram-m-2021")}
+        assert second_document(own, "M", "2026-11-25") is None
+        theirs = {"document": "partiprogram", "quote": self._para("handlingsprogram-m-2025")}
+        # the closed term, a withdrawn quote, a vote without a date, another party
+        assert second_document(theirs, "M", "2026-06-17") is None
+        assert second_document({**theirs, "quote": ""}, "M", "2026-11-25") is None
+        assert second_document(theirs, "M", "") is None
+        assert second_document(theirs, "S", "2026-11-25") is None
+
+    def test_the_site_is_told_which_terms_were_read_against_it(self):
+        from aidag.config import PLAN_SUPPLEMENTS, SITE_DATA_DIR
+
+        meta = json.loads((SITE_DATA_DIR / "meta.json").read_text())
+        if "plan_supplements" not in meta:
+            pytest.skip("site data predates the second documents (run: uv run aidag export-site)")
+        assert set(meta["plan_supplements"]) == set(PLAN_SUPPLEMENTS)
+        for slug, d in meta["plan_supplements"].items():
+            assert d["terms"] == list(PLAN_SUPPLEMENTS[slug]["terms"])

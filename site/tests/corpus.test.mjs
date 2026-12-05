@@ -66,13 +66,14 @@ test('every published document renders, from blocks or from text', { skip }, () 
   }
   assert.equal(fromBlocks, withBlocks.length);
   assert.equal(fromBlocks + fromText, slugs.length);
-  // Pinned rather than derived: 31 documents extracted into blocks — the 23
-  // the closed term cites and the eight 2026 manifestos — and the 17 keeping
+  // Pinned rather than derived: 33 documents extracted into blocks — the 23
+  // the closed term cites, the eight 2026 manifestos, and the second document
+  // of the two parties whose plan is two texts — and the 17 keeping
   // formatCorpusDoc(). Deriving both from the directory listing makes the
   // counts agree with themselves and with nothing else, which is exactly what
   // a corpus half-exported would also do.
-  assert.equal(slugs.length, 48);
-  assert.equal(fromBlocks, 31);
+  assert.equal(slugs.length, 50);
+  assert.equal(fromBlocks, 33);
   assert.equal(fromText, 17);
 });
 
@@ -354,7 +355,7 @@ test('a term outside the citation index still links each quote to its line', { s
     for (const [party, decision] of Object.entries(c.ai)) {
       for (const cit of decision.citations ?? []) {
         if (!cit.quote?.trim()) continue; // withdrawn: the link opens the document only
-        const slug = citationDocSlug(party, cit.document, c.datum, c.rm);
+        const slug = citationDocSlug(party, cit.document, c.datum, c.rm, cit.doc);
         assert.ok(slug, `${row.id} ${party}: no page for ${cit.document}`);
         assert.ok(withBlocks.includes(slug), `${row.id} ${party}: ${slug} is cited and has no blocks`);
         checked += 1;
@@ -379,7 +380,7 @@ test('the printed contents list is dropped, and nothing cited goes with it', { s
   // renderDoc() drops `toc` blocks on the block path because the chapter rail is
   // the same navigation, built from the same headings. That is only free while
   // no citation lands on one — so this measures the premise rather than trusting
-  // it. Both numbers are zero today across 294 toc blocks in 12 documents; if a
+  // it. Both numbers are zero today across 366 toc blocks in 13 documents; if a
   // re-extraction ever roles a cited line `toc`, this fails here instead of the
   // line disappearing off the page with its votes.
   let dropped = 0;
@@ -396,7 +397,9 @@ test('the printed contents list is dropped, and nothing cited goes with it', { s
     const drawnIds = drawn(slug).paragraph;
     for (const id of toc) assert.ok(!drawnIds.has(id), `${slug}/${id}: toc block still drawn`);
   }
-  assert.equal(dropped, 294);
+  // 294 in the twelve before it, and the 72 lines of the list of reforms that
+  // opens SD's September manifesto
+  assert.equal(dropped, 366);
   assert.equal(cited, 0, `${cited} citations land on a contents-list block`);
 
   // The heading over the list goes with it, or it is left announcing contents
@@ -411,6 +414,8 @@ test('the printed contents list is dropped, and nothing cited goes with it', { s
   // no contents, or its real "Innehåll" chapter newly deleted — has to be looked
   // at rather than absorbed into a count.
   const KEEPS_A_PRINTED_LIST = [
+    // five pages of contents set as labels and run-on paragraphs
+    'handlingsprogram-m-2025',
     'partiprogram-c-2013',
     'partiprogram-kd-2025',
     'partiprogram-m-2021',
@@ -520,4 +525,64 @@ test('the navigational flag reads the same corpus the same way Python does', { s
   // still reaches the same six lines, which is what the parity actually guards.
   // Both sides are edited together on purpose; if only one moves, that is drift.
   assert.equal(blockDecisions, 83);
+});
+
+// --- a plan in two documents ---------------------------------------------------
+//
+// M's party programme is two texts and SD went to the 2026 election on two; the
+// sitting term is read against both, the closed one against neither second text
+// (`meta.plan_supplements`, from config.PLAN_SUPPLEMENTS). The pages have to
+// keep three things apart that look alike: a document nobody was shown, a
+// document one term was shown, and which of two documents of a kind a quote
+// stands in.
+
+test('a second document is its term’s plan and no other term’s', { skip }, async () => {
+  const { getMeta, planTermOf, programmeInForce, getCorpusAnchors } = await import('../src/lib/data.ts');
+  const second = getMeta().plan_supplements ?? {};
+  assert.deepEqual(Object.keys(second).sort(), ['handlingsprogram-m-2025', 'valmanifest-2026-sd-september']);
+  for (const [slug, d] of Object.entries(second)) {
+    assert.ok(withBlocks.includes(slug), `${slug} is listed and has no page`);
+    assert.deepEqual(d.terms, ['2026-2030'], `${slug}: 2022–2026 was not read against it`);
+    assert.equal(planTermOf(slug)?.id, '2026-2030');
+    // the index on the site is one run's, and that run never saw the document
+    assert.equal(getCorpusAnchors(slug), null, `${slug} carries citation counts of a term not read against it`);
+  }
+  // the first document of each kind is what it was
+  assert.equal(planTermOf('valmanifest-2026-sd')?.id, '2026-2030');
+  assert.equal(planTermOf('valmanifest-2022-m')?.id, '2022-2026');
+  assert.equal(planTermOf('partiprogram-m-2021'), null);
+  assert.equal(programmeInForce('M'), 'partiprogram-m-2021', 'the action programme does not replace the idéprogram');
+});
+
+test('a quote is linked to the document it stands in', { skip }, async () => {
+  const { getMeta } = await import('../src/lib/data.ts');
+  const second = getMeta().plan_supplements ?? {};
+  const text = new Map();
+  const has = (slug, quote) => {
+    if (!text.has(slug)) text.set(slug, stripInvisible(getCorpusDoc(slug)).replace(/\s+/g, ' '));
+    return text.get(slug).includes(quote.replace(/\s+/g, ' ').trim());
+  };
+  let marked = 0;
+  const wrong = [];
+  for (const row of getIndex()) {
+    if (!row.hasAi) continue;
+    const c = getCase(row.id);
+    const term = termOfRm(row.rm).id;
+    for (const [party, decision] of Object.entries(c.ai)) {
+      for (const cit of decision.citations ?? []) {
+        if (!cit.doc) continue;
+        marked += 1;
+        const d = second[cit.doc];
+        if (!d) wrong.push(`${row.id} ${party}: ${cit.doc} is not a registered second document`);
+        else if (d.code !== party || d.part_of !== cit.document) wrong.push(`${row.id} ${party}: ${cit.doc} cited as ${cit.document}`);
+        else if (!d.terms.includes(term)) wrong.push(`${row.id} ${party}: ${cit.doc} in ${term}, which was not read against it`);
+        else if (!has(cit.doc, cit.quote)) wrong.push(`${row.id} ${party}: the quote is not in ${cit.doc}`);
+        assert.equal(citationDocSlug(party, cit.document, c.datum, c.rm, cit.doc), cit.doc);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+  // Zero would mean the export stopped marking them, and every quote from an
+  // action programme of 30,000 words would link to the other document.
+  assert.ok(marked > 0, 'no citation from a second document — was the term exported after its re-run?');
 });

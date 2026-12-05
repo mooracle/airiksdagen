@@ -37,6 +37,12 @@
 // Note p6 (full-v4) does not show budgetmotion to agents at all — only valmanifest
 // and partiprogram, which have 2 and 254 such breaks respectively.
 
+const MONTH_EN: Record<string, string> = {
+  januari: 'January', februari: 'February', mars: 'March', april: 'April', maj: 'May', juni: 'June',
+  juli: 'July', augusti: 'August', september: 'September', oktober: 'October', november: 'November',
+  december: 'December',
+};
+
 /** Human title for a corpus slug. Shared by /parti/#dokument and the document page,
  *  which used to carry two copies — the page's handled only tidoavtalet and
  *  valmanifest, so every partiprogram and budgetmotion page was titled with its
@@ -52,6 +58,15 @@ export function docTitle(
   // one manifesto per election: the year is the election's, read off the slug
   if ((m = slug.match(/^valmanifest-(\d{4})-(\w+)$/)))
     return sv ? `Valmanifest ${m[1]} — ${partyName(m[2])}` : `${m[1]} election manifesto — ${partyName(m[2])}`;
+  // ...and where a party went to the election on two texts, the second is named
+  // by the month it was presented
+  if ((m = slug.match(/^valmanifest-(\d{4})-(\w+)-(\w+)$/)))
+    return sv
+      ? `Valmanifest ${m[1]} (${m[3]}) — ${partyName(m[2])}`
+      : `${m[1]} election manifesto (${MONTH_EN[m[3]] ?? m[3]}) — ${partyName(m[2])}`;
+  // the other half of a party programme that is two documents
+  if ((m = slug.match(/^handlingsprogram-(\w+)-(\d+)$/)))
+    return sv ? `Handlingsprogram ${m[2]} — ${partyName(m[1])}` : `Action programme ${m[2]} — ${partyName(m[1])}`;
   if ((m = slug.match(/^partiprogram-(\w+)-(\d+)$/)))
     return sv ? `Partiprogram ${m[2]} — ${partyName(m[1])}` : `Party programme ${m[2]} — ${partyName(m[1])}`;
   if ((m = slug.match(/^budgetmotion-(\w+)-(\d+)$/)))
