@@ -176,11 +176,27 @@ class TestSiteExport:
         # no wall clock: the same registry writes the same bytes on any day
         assert terms.as_site_json() == terms.as_site_json()
 
-    def test_a_planned_start_stops_being_planned_once_it_has_passed(self):
+    def test_a_planned_start_stops_being_planned_once_it_has_passed(self, monkeypatch):
+        # A row of its own: the registry holds a planned start only between a
+        # prime-minister vote and the konselj, a few days every few years.
+        import dataclasses
+
+        planned = dataclasses.replace(terms.GOVERNMENTS[-1], start="2026-12-04", start_planned=True)
+        monkeypatch.setattr(terms, "GOVERNMENTS", (*terms.GOVERNMENTS[:-1], planned))
         before = terms.as_site_json(today="2026-12-01")["governments"][-1]
         after = terms.as_site_json(today="2026-12-05")["governments"][-1]
         assert before.get("start_planned") is True
         assert "start_planned" not in after
+
+    def test_no_government_in_office_is_still_announced_as_planned(self):
+        # The day the facts were last checked is the day the site speaks from.
+        # A start on or before it has happened, or the check was not made.
+        as_of = terms.current_term().as_of
+        for g in terms.GOVERNMENTS:
+            assert not (g.start_planned and g.start <= as_of), (
+                f"{g.name}: the start is not after as_of ({as_of}) and the row still says planned"
+            )
+        assert "start_planned" not in json.dumps(terms.as_site_json())
 
     def test_the_committed_site_copy_is_current(self):
         path = SITE_DATA_DIR / "terms.json"
