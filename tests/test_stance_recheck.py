@@ -154,6 +154,14 @@ class TestPruneTakesWhatHangsOnTheDecision:
         monkeypatch.setattr(simulate, "RESULTS_DIR", tmp_path)
         monkeypatch.setattr(sr, "RESULTS_DIR", tmp_path)
         monkeypatch.setattr(translate, "TRANSLATIONS_DIR", tmp_path / "translations")
+        # prune refuses a vote it does not know, and reads that from
+        # cases.parquet — which CI does not have. One row of its own.
+        import polars as pl
+
+        processed = tmp_path / "processed"
+        processed.mkdir()
+        pl.DataFrame({"votering_id": [self.VID]}).write_parquet(processed / "cases.parquet")
+        monkeypatch.setattr(simulate, "PROCESSED_DIR", processed)
         sim = tmp_path / "simulations" / "r"
         sim.mkdir(parents=True)
         (tmp_path / "translations" / "r").mkdir(parents=True)
