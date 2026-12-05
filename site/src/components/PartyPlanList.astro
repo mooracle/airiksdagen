@@ -117,8 +117,8 @@ function notesOf(flags: string[]): { fixed: string[]; own: string[] } {
 /** Where a citation leads: the quoted line in the document when the quote
  *  stands, the document itself when the quote was withdrawn, nothing when the
  *  site does not host that document. */
-function citationHref(party: string, document: string, quote: string): string | null {
-  const slug = citationDocSlug(party, document, c.datum, c.rm);
+function citationHref(party: string, document: string, quote: string, doc?: string): string | null {
+  const slug = citationDocSlug(party, document, c.datum, c.rm, doc);
   if (!slug) return null;
   return quote?.trim() ? `${docsBase}${slug}/#:~:text=${quoteFragment(quote)}` : `${docsBase}${slug}/`;
 }
@@ -172,7 +172,7 @@ function citationHref(party: string, document: string, quote: string): string | 
       const lead = Math.max(decIdx, 0);
       const notes = notesOf(d?.flags ?? []);
       const cite = (cit: NonNullable<typeof d>['citations'][number], i: number) => {
-        const href = citationHref(code, cit.document, cit.quote);
+        const href = citationHref(code, cit.document, cit.quote, cit.doc);
         const citEn = dEn?.citations?.[i] ?? null;
         const principle = citEn?.princip || cit.princip;
         return (

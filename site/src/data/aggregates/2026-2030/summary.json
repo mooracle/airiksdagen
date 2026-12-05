@@ -1,7 +1,7 @@
 {
  "run_id": "term2026-v1",
  "n_decisions": 104,
- "overall_agreement": 0.6346,
+ "overall_agreement": 0.6058,
  "per_party": {
   "S": {
    "n": 13,
@@ -11,14 +11,14 @@
   },
   "M": {
    "n": 13,
-   "agreement": 0.6923,
-   "kappa": 0.35,
+   "agreement": 0.6154,
+   "kappa": -0.2264,
    "avstar_recall": null
   },
   "SD": {
    "n": 13,
-   "agreement": 1.0,
-   "kappa": 1.0,
+   "agreement": 0.8462,
+   "kappa": 0.675,
    "avstar_recall": null
   },
   "C": {

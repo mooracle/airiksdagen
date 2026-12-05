@@ -18,13 +18,13 @@
  },
  "M": {
   "Ja": {
-   "Ja": 7,
-   "Nej": 0,
+   "Ja": 8,
+   "Nej": 2,
    "Avst\u00e5r": 0
   },
   "Nej": {
-   "Ja": 4,
-   "Nej": 2,
+   "Ja": 3,
+   "Nej": 0,
    "Avst\u00e5r": 0
   },
   "Avst\u00e5r": {
@@ -35,13 +35,13 @@
  },
  "SD": {
   "Ja": {
-   "Ja": 8,
-   "Nej": 0,
+   "Ja": 7,
+   "Nej": 1,
    "Avst\u00e5r": 0
   },
   "Nej": {
-   "Ja": 0,
-   "Nej": 5,
+   "Ja": 1,
+   "Nej": 4,
    "Avst\u00e5r": 0
   },
   "Avst\u00e5r": {

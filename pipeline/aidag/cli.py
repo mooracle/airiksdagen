@@ -50,7 +50,7 @@ def extract_corpus(
     slug: str = typer.Option(None, help="Single document, e.g. partiprogram-kd-2015"),
     force: bool = typer.Option(False, help="Re-extract documents that already have blocks"),
 ) -> None:
-    """Re-extract the 23 cited documents into data/corpus/blocks/ + derived .txt.
+    """Extract the cited documents into data/corpus/blocks/ + derived .txt.
 
     Offline: reads the cached PDFs under data/corpus/pdf/. Rewrites the corpus
     text p6 serves, so `data/corpus/frozen/` must already hold the bytes the
@@ -492,6 +492,9 @@ def casemeta_status() -> None:
 def sim_prune(
     run_id: str = typer.Option(..., "--run-id"),
     case: list[str] = typer.Option(None, "--case", help="Prune this votering_id (prompt changed)"),
+    party: list[str] = typer.Option(
+        None, "--party", help="With --case: only this party's decisions (its documents changed)"
+    ),
     undecidable: bool = typer.Option(
         False, "--undecidable", help="Prune decisions on cases the schema cannot answer (deletion)"
     ),
@@ -501,6 +504,7 @@ def sim_prune(
     from aidag.simulate import prune
 
     prune(run_id=run_id, cases=list(case) if case else None,
+          parties=[p.upper() for p in party] if party else None,
           undecidable=undecidable, dry_run=dry_run)
 
 

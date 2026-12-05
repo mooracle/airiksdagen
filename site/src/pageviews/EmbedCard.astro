@@ -83,7 +83,7 @@ function decisive(code: string) {
   if (i < 0) i = d.citations.findIndex((x) => x.quote?.trim());
   if (i < 0) return null; // every quote was withdrawn by repair-citations
   const cit = d.citations[i];
-  const slug = citationDocSlug(code, cit.document, c.datum, c.rm);
+  const slug = citationDocSlug(code, cit.document, c.datum, c.rm, cit.doc);
   const en = sv ? null : d.en?.citations?.[i] ?? null;
   return {
     quote: cit.quote,

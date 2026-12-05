@@ -173,6 +173,68 @@ PARTY_PROGRAMS: dict[str, list[dict]] = {
             "url": "https://www.liberalerna.se/wp-content/uploads/liberalernas-partiprogram-2025.pdf"}],
 }
 
+# A plan in more than one document. PARTY_PROGRAMS holds one programme per
+# party and date and the manifesto is one file per party and election; two
+# parties have a second text that does not replace the first.
+#
+#   M   says of its action programme that it "utgör tillsammans med
+#       idéprogrammet Moderaternas partiprogram" (moderaterna.se). Adopted at
+#       the arbetsstämma in Västerås, 23–26 October 2025 — the cover says so —
+#       and dated to the end of the meeting like every other programme. The
+#       corpus held the idéprogram alone: half of the programme by the party's
+#       own account, and the half without the policy.
+#   SD  went to the 2026 election on two national texts with no sentence in
+#       common: "Valplattform 2026" of July, which SND Vivill files as the
+#       party's manifesto and `valmanifest-2026-sd` therefore holds, and
+#       "Valmanifest 2026" of 7 September — 68 numbered reforms, twice the
+#       words.
+#
+# `terms` is the third condition beside the party and the date, and it is not
+# derived from either: A TERM IS SERVED A DOCUMENT WHEN ITS RUN WAS DECIDED
+# WITH IT. Found on 2026-12-04, with 2022–2026 closed and one month of
+# 2026–2030 decided:
+#
+#   - 2022–2026 is not re-run (decided by the user, 2026-12-04, "at least for
+#     now"). By its date M's programme belongs to that term's last ten months
+#     too — 755 of M's decisions fall on votes from 26 October 2025 — and they
+#     stand as read against the manifesto and the idéprogram. Listing that
+#     term here without re-running those 755 would tell `verify simulate`, the
+#     document pages and `/om/` that they were read against a text no agent
+#     of that run was shown.
+#   - 2026–2030 is served both, from its first vote: November 2026 was re-run
+#     for M and SD the day the texts came in.
+#
+# A later term is added when it opens — the manifesto part by then belongs to
+# another election; the programme part stays until the party replaces it.
+#
+# What was looked at and left out: S's "Valplattform" of February 2026 is four
+# pages that the September "Valprogram" (held) supersedes; the "Valplattform
+# 2026" on centerpartiet.se is Region Jönköping's; V presented a short
+# manifesto on 8 September 2026 beside its congress platform (held) and it was
+# not found on the party's site.
+#
+# `part_of` is the document kind an agent cites it as: the decision schema
+# names kinds, and a kind of its own for one party would change the schema for
+# all eight. `label` and `dated` go on the block's tag so two blocks of one
+# kind can be told apart; `key` goes in the context key; `sha256` is the
+# edition that was read.
+PLAN_SUPPLEMENTS: dict[str, dict] = {
+    "handlingsprogram-m-2025": {
+        "code": "M", "part_of": "partiprogram", "terms": ("2026-2030",),
+        "label": "handlingsprogram", "dated": "antaget", "from": "2025-10-26", "key": "hp2025",
+        "title": "Rikare och tryggare – Moderaternas handlingsprogram",
+        "url": "https://moderaterna.se/app/uploads/2026/09/Proposition-1-Moderaternas-Handlingsprogram.pdf",
+        "sha256": "2522df3cbcd83969fdb45c893717aed2324fc36e2b67cad380b778b579a71311",
+    },
+    "valmanifest-2026-sd-september": {
+        "code": "SD", "part_of": "valmanifest", "terms": ("2026-2030",),
+        "label": "valmanifest 7 september", "dated": "presenterat", "from": "2026-09-07", "key": "vm0907",
+        "title": "Trygg, fri, svensk – Sverigedemokraternas valmanifest 2026",
+        "url": "https://www.sd.se/wp-content/uploads/2026/09/valmanifest-2026.pdf",
+        "sha256": "7ebe576c2cd22a0a59ada68aace0a439a795c7c33dcdcf0fd145d1dc588e6e75",
+    },
+}
+
 # Shadow budgets (budgetmotioner). ONLY S, V, C and MP file one — M/KD/L present
 # the actual budgetproposition, and SD (the Tidö support party) backs it rather
 # than tabling an alternative. So the four parties with a shadow budget are

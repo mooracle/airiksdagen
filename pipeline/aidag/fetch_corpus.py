@@ -31,6 +31,7 @@ from aidag.config import (
     PARTY_CODES,
     PARTY_PROGRAMS,
     PDF_DIR,
+    PLAN_SUPPLEMENTS,
     RENDITION_DIR,
     SND_TXT_URL,
 )
@@ -278,6 +279,24 @@ def fetch_programs(client: httpx.Client, force: bool) -> None:
             print(f"  {path.name}: {len(text.split())} words (from {v['from']})")
 
 
+def fetch_supplements(client: httpx.Client, force: bool) -> None:
+    """The source PDF of each second document (`config.PLAN_SUPPLEMENTS`).
+
+    Only the cache: the text is made by `extract-corpus`, from these bytes. A
+    party site that has replaced the file since is refused, not followed — the
+    blocks describe the edition whose checksum is registered.
+    """
+    import hashlib
+
+    for slug, d in PLAN_SUPPLEMENTS.items():
+        got = hashlib.sha256(_fetch_pdf(client, slug, d["url"], force)).hexdigest()
+        if got != d["sha256"]:
+            raise ValueError(
+                f"{slug}: pdf/{slug}.pdf is not the edition registered in "
+                f"PLAN_SUPPLEMENTS (sha256 {got[:12]}…, expected {d['sha256'][:12]}…)"
+            )
+
+
 def budget_narrative(html: str) -> str:
     """The motion's prose, without the appropriation tables.
 
@@ -348,5 +367,6 @@ def run(force: bool = False) -> None:
                 fetch_manifesto_pdf(client, code, force, year)
         fetch_tido(client, force)
         fetch_programs(client, force)
+        fetch_supplements(client, force)
         fetch_budgets(client, force)
     print("corpus complete")

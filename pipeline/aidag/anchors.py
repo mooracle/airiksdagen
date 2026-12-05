@@ -360,7 +360,7 @@ def collect(
                      "datum": case.get("datum", "")}
                 )
                 continue
-            slug = resolve_slug(c["document"], d["parti"], case.get("datum", ""))
+            slug = resolve_slug(c["document"], d["parti"], case.get("datum", ""), quote)
             if slug is None:
                 if c["document"] in MIGRATED_CLASSES:
                     # In scope and still unresolved — `program_at` had no edition

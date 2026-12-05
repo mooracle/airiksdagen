@@ -275,8 +275,13 @@ def prune(
     cases: list[str] | None = None,
     undecidable: bool = False,
     dry_run: bool = False,
+    parties: list[str] | None = None,
 ) -> int:
     """Remove decisions from a run's shards so `agent-prepare` re-issues them.
+
+    `parties` narrows `cases` to those parties' decisions: a party whose
+    DOCUMENTS changed has a new prompt on every one of its votes and no other
+    party has, so the other seven decisions on each case stay as they are.
 
     Two reasons a committed decision has to go, and neither is detectable from the
     decision itself:
@@ -291,7 +296,8 @@ def prune(
                     predicate holds them out of `agent-prepare` — so pruning them
                     is a deletion, which is why it is a separate, named flag.
 
-    The run's English translations go with the decisions, always. They are keyed on
+    The run's English translations and its stance-recheck verdicts go with the
+    decisions, always. They are keyed on
     the same cid and pair **positionally** with the Swedish citation list, so a
     translation whose decision is gone is never valid: orphaned if the decision was
     deleted, and mis-paired against the wrong quote if the decision is re-run with a
@@ -332,7 +338,7 @@ def prune(
             d = json.loads(line)
             vid = d["votering_id"]
             reason = None
-            if vid in named:
+            if vid in named and (not parties or d["parti"] in parties):
                 reason = "prompt changed"
             elif vid in drop_undecidable and d.get("hallning"):
                 reason = "undecidable"
@@ -368,7 +374,24 @@ def prune(
             tpath.with_suffix(".jsonl.bak").write_text("".join(x + "\n" for x in rows))
             tpath.write_text("".join(x + "\n" for x in kept_tr))
     print(f"{verb} {n_tr} paired English translations")
-    if not dry_run and (n_removed or n_tr):
+
+    # ...and the stance recheck's verdict on it. Keyed on the same cid, and
+    # "rechecked" means "cid present": left standing, the verdict a judge gave
+    # the OLD decision would be reported as the check of the new one, and
+    # `stance-recheck-prepare` would never issue the new one at all.
+    from aidag.stance_recheck import stances_path
+
+    spath = stances_path(run_id)
+    n_st = 0
+    if dropped_cids and spath.exists():
+        rows = [x for x in spath.read_text().splitlines() if x.strip()]
+        kept_st = [x for x in rows if json.loads(x).get("cid") not in dropped_cids]
+        n_st = len(rows) - len(kept_st)
+        if n_st and not dry_run:
+            spath.with_suffix(".jsonl.bak").write_text("".join(x + "\n" for x in rows))
+            spath.write_text("".join(x + "\n" for x in kept_st))
+    print(f"{verb} {n_st} stance-recheck verdicts")
+    if not dry_run and (n_removed or n_tr or n_st):
         print("  backups written alongside as *.jsonl.bak")
     return n_removed
 
@@ -379,7 +402,7 @@ def _normalize_ws(text: str) -> str:
 
 def verify_run(run_id: str):
     """Checks for `aidag verify simulate --run-id X`. Yields (name, ok, detail)."""
-    from aidag.corpus import documents_for
+    from aidag.corpus import texts_by_kind
 
     sim_dir = RESULTS_DIR / "simulations" / run_id
     files = sorted(sim_dir.glob("*.jsonl")) if sim_dir.exists() else []
@@ -446,7 +469,7 @@ def verify_run(run_id: str):
                     # models legitimately collapse them when quoting
                     corpus_map[key] = {
                         kind: _normalize_ws(text)
-                        for kind, _tag, text in documents_for(*key)
+                        for kind, text in texts_by_kind(*key).items()
                     }
                 in_context = corpus_map[key]
                 doc = c["document"]

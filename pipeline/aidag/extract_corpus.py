@@ -45,6 +45,7 @@ from aidag.config import (
     PARTIES,
     PARTY_CODES,
     PARTY_PROGRAMS,
+    PLAN_SUPPLEMENTS,
     RENDITION_DIR,
     SND_TXT_URL,
 )
@@ -108,8 +109,19 @@ def program_slugs() -> list[str]:
 
 def cited_slugs() -> list[str]:
     """Every document p6 can cite — the exact scope of this extraction: eight
-    manifestos per term and each edition of each party's programme."""
-    return manifesto_slugs() + program_slugs()
+    manifestos per term, each edition of each party's programme, and the second
+    documents of the two parties whose plan is more than one text."""
+    return manifesto_slugs() + program_slugs() + supplement_slugs()
+
+
+def supplement_slugs() -> list[str]:
+    """A party's second document — see `config.PLAN_SUPPLEMENTS`, which also
+    says which term's run is served it."""
+    return list(PLAN_SUPPLEMENTS)
+
+
+def text_path(slug: str):
+    return CORPUS_DIR / f"{slug}.txt"
 
 
 def frozen_text(slug: str) -> str:
@@ -148,6 +160,8 @@ def provenance(slug: str, source: str) -> str:
     """
     if v := _program_version(slug):
         return f"<!-- {v['title']} | antaget {v['from']} | {v['url']} -->"
+    if d := PLAN_SUPPLEMENTS.get(slug):
+        return f"<!-- {d['title']} | {d['dated']} {d['from']} | {d['url']} -->"
     _kind, year, code = slug.split("-")
     party = PARTIES[code.upper()]["name"]
     if source == "text":
@@ -249,6 +263,19 @@ def extract_slug(slug: str) -> dict:
             f"{slug}: no frozen copy at {FROZEN_DIR / f'{slug}.txt'} — the pre-p6 "
             "bytes must be preserved before the corpus file is rewritten"
         )
+    if d := PLAN_SUPPLEMENTS.get(slug):
+        # The registry names an edition; a file that is not it would be
+        # extracted, pass every structural check and describe another text.
+        import hashlib
+
+        from aidag.fetch_corpus import source_pdf_bytes
+
+        got = hashlib.sha256(source_pdf_bytes(slug)).hexdigest()
+        if got != d["sha256"]:
+            raise ValueError(
+                f"{slug}: the cached PDF is not the registered edition "
+                f"(sha256 {got[:12]}…, expected {d['sha256'][:12]}…)"
+            )
     blocks, meta = extract_one(slug)
     if not blocks:
         raise ValueError(f"{slug}: extraction produced no blocks")
@@ -257,7 +284,7 @@ def extract_slug(slug: str) -> dict:
     text = text_from_blocks(blocks, header)
     ratio = check_equivalence(slug, blocks) if slug in set(manifesto_slugs()) else None
 
-    BLOCKS_DIR.mkdir(parents=True, exist_ok=True)
+    blocks_path(slug).parent.mkdir(parents=True, exist_ok=True)
     blocks_path(slug).write_text(
         json.dumps(
             {"slug": slug, **meta, "blocks": [b.to_dict() for b in blocks]},
@@ -267,7 +294,7 @@ def extract_slug(slug: str) -> dict:
         + "\n",
         encoding="utf-8",
     )
-    (CORPUS_DIR / f"{slug}.txt").write_text(text, encoding="utf-8")
+    text_path(slug).write_text(text, encoding="utf-8")
 
     roles: dict[str, int] = {}
     for b in blocks:
