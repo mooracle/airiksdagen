@@ -573,6 +573,16 @@ const schemaSummary = `{
           : 'The same two kinds of document for all eight parties: the party’s own election manifesto and its own party programme. Bloc documents — the Tidö agreement and shadow budgets — are excluded, so each party is judged against its own plan and nothing else. A governing party whose vote follows a coalition deal the agent never saw will therefore diverge, and that is by design.'}
       </p>
 
+      {/* Two parties' plan is two texts of one kind. Said here, where the page
+          says "the same two kinds for all eight" — and said with the term,
+          because one of the two texts existed for ten months of a term that
+          was read without it. */}
+      <p class="muted wx-small">
+        {sv
+          ? <>För två partier är ett av de två dokumentslagen två texter, och riksdagen 2026–2030 mäts mot båda. Moderaternas partiprogram är enligt partiet självt <a href={dokPath('partiprogram-m-2021')}>idéprogrammet</a> och <a href={dokPath('handlingsprogram-m-2025')}>handlingsprogrammet</a> tillsammans. Sverigedemokraterna gick till val 2026 på en <a href={dokPath('valmanifest-2026-sd')}>valplattform</a> i juli och ett <a href={dokPath('valmanifest-2026-sd-september')}>valmanifest</a> i september. Handlingsprogrammet antogs i oktober 2025, och voteringarna 2022–2026 från den dagen är lästa utan det: den mandatperioden jämfördes innan texten togs in och har inte gjorts om.</>
+          : <>For two parties one of the two kinds is two texts, and the 2026–2030 Riksdag is read against both. The Moderates’ party programme is, in the party’s own words, the <a href={dokPath('partiprogram-m-2021')}>programme of ideas</a> and the <a href={dokPath('handlingsprogram-m-2025')}>action programme</a> together. The Sweden Democrats went to the 2026 election on a <a href={dokPath('valmanifest-2026-sd')}>platform</a> in July and a <a href={dokPath('valmanifest-2026-sd-september')}>manifesto</a> in September. The action programme was adopted in October 2025, and the votes of 2022–2026 from that day on were read without it: that term was compared before the text was added and has not been redone.</>}
+      </p>
+
       <h4>{sv ? '3. Systeminstruktionen' : '3. The system instruction'}</h4>
       <details class="card wx-details">
         <summary>{sv ? 'Roll och regler (ordagrant)' : 'Role and rules (verbatim)'}</summary>

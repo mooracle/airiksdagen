@@ -17,7 +17,8 @@ import {
   listCorpusDocs,
   citationIndexTerm,
   corpusDocsByParty,
-  manifestoTermOf,
+  planTermOf,
+  programmeInForce,
   corpusCitationStats,
 } from '../lib/data';
 import { docTitle } from '../lib/doctext';
@@ -77,11 +78,16 @@ const hasGap = order.some((c) => gap?.per_party?.[c]?.explicit?.gap_rate != null
  *  together behind one disclosure. Listed inline they were half the rows and
  *  every one of them said "ej i underlaget". */
 const isCited = (slug: string) => cites.has(slug);
-/** A term's manifesto the citation index does not cover yet: the plan of the
- *  sitting Riksdag for its first months. It belongs on the party's card, with
- *  the term it is the plan for where the others carry a count. */
-const planOf = (slug: string) => (isCited(slug) ? null : manifestoTermOf(slug));
+/** What a term the citation index does not cover yet is read against: the
+ *  sitting Riksdag's manifesto, and a second document where a party's plan is
+ *  two texts. It belongs on the party's card, with the term it is the plan for
+ *  where the others carry a count. */
+const planOf = (slug: string) => (isCited(slug) ? null : planTermOf(slug));
 const indexTerm = citationIndexTerm();
+/** The programme in force has the counts of the term the index covers and is
+ *  half of the sitting term's plan too; the card says both. */
+const alsoPlanOf = (code: string, slug: string) =>
+  slug === programmeInForce(code) && isCited(slug) && now.id !== indexTerm?.id ? now : null;
 const citedTotal = {
   docs: cites.size,
   lines: [...cites.values()].reduce((n, c) => n + c.lines, 0),
@@ -214,13 +220,17 @@ const citedTotal = {
               );
             }
             const c = cites.get(slug)!;
+            const also = alsoPlanOf(code, slug);
             return (
               <li>
                 <a href={dokPath(slug)}>{docLabel(slug).split(' — ')[0]}</a>
-                <span class="dstat" title={sv
+                <span class="dstat" title={(sv
                   ? `${num(c.lines)} citerade rader · ${num(c.kept)} röster följde planen, ${num(c.diverged)} avvek`
-                  : `${num(c.lines)} cited lines · ${num(c.kept)} votes followed the plan, ${num(c.diverged)} diverged`}>
-                  {num(c.votes)} {sv ? 'voteringar' : 'votes'}
+                  : `${num(c.lines)} cited lines · ${num(c.kept)} votes followed the plan, ${num(c.diverged)} diverged`)
+                  + (also ? (sv
+                    ? ` · också planen partiet mäts mot ${termLabel(also.id)}`
+                    : ` · also the plan the party is read against in ${termLabel(also.id)}`) : '')}>
+                  {num(c.votes)} {sv ? 'voteringar' : 'votes'}{also && ` · plan ${termLabel(also.id)}`}
                 </span>
               </li>
             );

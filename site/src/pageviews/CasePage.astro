@@ -169,10 +169,15 @@ const docRefs = partyOrder
   .filter((p) => c.ai[p])
   .map((p) => ({
     party: p,
-    docs: [...new Set(c.ai[p].citations.map((cit) => cit.document))].map((d) => ({
-      document: d,
-      slug: citationDocSlug(p, d, c.datum, c.rm),
-    })),
+    // by the page a quote stands on: a kind can be two documents for one party
+    docs: [
+      ...new Map(
+        c.ai[p].citations.map((cit) => {
+          const slug = citationDocSlug(p, cit.document, c.datum, c.rm, cit.doc);
+          return [slug ?? cit.document, { document: cit.document, slug }] as const;
+        }),
+      ).values(),
+    ],
   }))
   .filter((r) => r.docs.length > 0);
 

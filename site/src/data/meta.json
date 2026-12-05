@@ -209,5 +209,27 @@
    }
   ]
  },
+ "plan_supplements": {
+  "handlingsprogram-m-2025": {
+   "code": "M",
+   "part_of": "partiprogram",
+   "from": "2025-10-26",
+   "dated": "antaget",
+   "label": "handlingsprogram",
+   "terms": [
+    "2026-2030"
+   ]
+  },
+  "valmanifest-2026-sd-september": {
+   "code": "SD",
+   "part_of": "valmanifest",
+   "from": "2026-09-07",
+   "dated": "presenterat",
+   "label": "valmanifest 7 september",
+   "terms": [
+    "2026-2030"
+   ]
+  }
+ },
  "attribution": "Källa: Sveriges riksdag"
 }

@@ -34,6 +34,7 @@ from aidag.config import (
     CORPUS_DIR,
     FROZEN_DIR,
     PARTY_PROGRAMS,
+    PLAN_SUPPLEMENTS,
     RAW_DIR,
     TIDO_DATE,
     TIDO_SIGNATORIES,
@@ -78,6 +79,27 @@ def program_at(code: str, datum: str) -> dict | None:
     """The party's programme standing on `datum` — the latest one adopted by then."""
     standing = [v for v in PARTY_PROGRAMS.get(code, []) if v["from"] <= datum]
     return standing[-1] if standing else None
+
+
+def supplements_at(code: str, datum: str, rm: str = "") -> list[tuple[str, dict]]:
+    """The party's second documents for this vote — `config.PLAN_SUPPLEMENTS`.
+
+    Three conditions: it is this party's, it existed by the day of the vote, and
+    the vote's term is one whose run was decided with it. The third is not a
+    date. M's action programme was adopted in October 2025 and 2022–2026 has
+    ten more months of votes after that, read without it and not re-run; a rule
+    by date alone would say those 755 decisions were shown a text they were not.
+    """
+    if not (datum or rm):
+        return []
+    from aidag import terms
+
+    term = (terms.term_of_rm(rm) if rm else terms.term_on(datum)).id
+    return [
+        (slug, d)
+        for slug, d in PLAN_SUPPLEMENTS.items()
+        if d["code"] == code and d["from"] <= datum and term in d["terms"]
+    ]
 
 
 def budget_at(code: str, rm: str, datum: str) -> dict | None:
@@ -246,13 +268,27 @@ def documents_for(
     ]
 
     if version_ge(prompt_version, "p6"):
-        # own durable plan only — symmetric across all eight parties
+        # own durable plan only — symmetric across all eight parties. A second
+        # document of a kind follows the first of that kind: same tag, told
+        # apart by `del`, and cited under the same kind (the schema names kinds).
+        second = supplements_at(code, datum, rm)
+
+        def parts(kind: str, tag: str) -> list[tuple[str, str, str]]:
+            return [
+                (kind, f'{tag} del="{d["label"]}" {d["dated"]}="{d["from"]}"',
+                 _text(f"{slug}.txt", True, old))
+                for slug, d in second
+                if d["part_of"] == kind
+            ]
+
+        docs += parts("valmanifest", f"valmanifest_{year}")
         if prog := program_at(code, datum):
             docs.append((
                 "partiprogram",
                 f'partiprogram antaget="{prog["from"]}"',
                 _text(program_filename(code, prog), True, old),
             ))
+        docs += parts("partiprogram", "partiprogram")
         return docs
 
     if prog := program_at(code, datum):
@@ -272,6 +308,22 @@ def documents_for(
     return docs
 
 
+def texts_by_kind(
+    code: str, datum: str, rm: str, votering_id: str, prompt_version: str
+) -> dict[str, str]:
+    """What this party was shown, as one string per document KIND.
+
+    A citation names a kind and a quote, so this is what a quote is checked
+    against. A kind can be two documents (`supplements_at`): built as
+    `{kind: text for ...}`, the second would replace the first, and every quote
+    from the first would fail as invented — or be "repaired" as a paraphrase.
+    """
+    out: dict[str, str] = {}
+    for kind, _tag, text in documents_for(code, datum, rm, votering_id, prompt_version):
+        out[kind] = f"{out[kind]}\n\n{text}" if kind in out else text
+    return out
+
+
 def context_key(code: str, datum: str, rm: str, votering_id: str, prompt_version: str) -> str:
     """Identity of a party's context. Cases sharing it share one system prompt,
     which is what lets grouped agents batch and the prompt cache hit."""
@@ -283,6 +335,11 @@ def context_key(code: str, datum: str, rm: str, votering_id: str, prompt_version
     # keys of the committed runs stay what they were.
     if (year := manifesto_year(rm, datum)) != 2022:
         parts.append(f"m{year}")
+    # ...and so is a second document: cases with and without it must not share
+    # a system prompt. Absent for every party and date that has none, so no
+    # other key moves.
+    if version_ge(prompt_version, "p6"):
+        parts += [d["key"] for _slug, d in supplements_at(code, datum, rm)]
     if tido_applies(code, datum):
         parts.append("tido")
     if (b := budget_at(code, rm, datum)) and not budget_excluded(code, rm, votering_id, datum):

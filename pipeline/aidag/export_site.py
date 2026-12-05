@@ -31,6 +31,7 @@ from aidag.config import (
     NO_PARTY,
     PARTIES,
     PARTY_PROGRAMS,
+    PLAN_SUPPLEMENTS,
     PROCESSED_DIR,
     RAW_DIR,
     RESULTS_DIR,
@@ -453,11 +454,33 @@ def merge_case_metadata(payload: dict, index_row: dict, meta_rec: dict | None) -
     ).lower()
 
 
-def load_decisions_by_case(run_id: str | None) -> dict[str, dict[str, dict]]:
+def second_document(citation: dict, parti: str, datum: str) -> str | None:
+    """Slug of the party's SECOND document of a kind, when this quote is from it.
+
+    A citation records the kind and the quote. For a party and a term whose plan
+    is two texts of one kind (`config.PLAN_SUPPLEMENTS`), which of the two a
+    quote stands in is decided here, against the texts, and written on the
+    exported citation as `doc` — the site links a quote to the page that holds
+    it and has no text to look in. Absent for every other citation, which is
+    every citation of 2022–2026: those files do not change.
+    """
+    if not (datum and citation.get("quote")):
+        return None
+    from aidag.config import PLAN_SUPPLEMENTS
+    from aidag.migrate_quotes import resolve_slug
+
+    slug = resolve_slug(citation["document"], parti, datum, citation["quote"])
+    return slug if slug in PLAN_SUPPLEMENTS else None
+
+
+def load_decisions_by_case(
+    run_id: str | None, dates: dict[str, str] | None = None
+) -> dict[str, dict[str, dict]]:
     if run_id is None:
         return {}
     from aidag.translate import load_decision_translations, withhold_unverified
 
+    dates = dates or {}
     translations = load_decision_translations(run_id)
     out: dict[str, dict[str, dict]] = {}
     sim_dir = RESULTS_DIR / "simulations" / run_id
@@ -485,7 +508,12 @@ def load_decisions_by_case(run_id: str | None) -> dict[str, dict[str, dict]]:
                 "confidence": d["confidence"],
                 "coverage": d["coverage"],
                 "motivering": d["motivering"],
-                "citations": d["citations"],
+                "citations": [
+                    {**c, "doc": doc}
+                    if (doc := second_document(c, d["parti"], dates.get(d["votering_id"], "")))
+                    else c
+                    for c in d["citations"]
+                ],
                 "omvarld": d.get("omvarld") or {"paverkar": False, "faktorer": []},
                 "flags": d["flags"],
                 "model": d["model"],
@@ -700,7 +728,9 @@ def run(run_id: str | None = None) -> None:
         .with_columns(pl.col("parti").str.to_uppercase())
         .filter(pl.col("parti").is_in([*PARTIES, NO_PARTY]))
     )
-    decisions = load_decisions_by_case(run_id)
+    decisions = load_decisions_by_case(
+        run_id, dict(zip(cases["votering_id"].to_list(), cases["datum"].to_list()))
+    )
     from aidag.translate import load_case_translations
 
     case_translations = load_case_translations()
@@ -1078,6 +1108,15 @@ def run(run_id: str | None = None) -> None:
                 for v in versions
             ]
             for code, versions in PARTY_PROGRAMS.items()
+        },
+        # A party's second document of a kind, and the terms read against it
+        # (config.PLAN_SUPPLEMENTS). The site lists it as that term's plan and
+        # titles its page from here; which citation is from it is on the
+        # citation (`doc`), decided against the texts by `second_document`.
+        "plan_supplements": {
+            slug: {k: d[k] for k in ("code", "part_of", "from", "dated", "label")}
+            | {"terms": list(d["terms"])}
+            for slug, d in PLAN_SUPPLEMENTS.items()
         },
         "attribution": RIKSDAG_ATTRIBUTION,
     }

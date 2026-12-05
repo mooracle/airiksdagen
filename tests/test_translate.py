@@ -174,3 +174,41 @@ class TestCidCaseRepair:
         # the property the repair depends on, asserted rather than assumed
         cids = ["M:AB-CD:p6:anonymous", "M:ab-ce:p6:anonymous", "S:AB-CD:p6:anonymous"]
         assert len({c.lower() for c in cids}) == len(cids)
+
+
+class TestIngestReadsWhatItWasHanded:
+    """`ingested 0 case + 0 decision translations`, exit 0: what the ingest said
+    when handed the file the Workflow tool writes, which wraps the script's
+    result. A missing translation falls back to Swedish with nothing raised, so
+    a no-op that reads as done is 26 decisions left untranslated on the site."""
+
+    def test_an_input_with_no_units_is_refused(self, tmp_path):
+        import json
+
+        from aidag import translate
+
+        for payload in ({}, {"summary": "x", "logs": []}, {"cases": [], "decisions_chunks": [[]]}):
+            path = tmp_path / "result.json"
+            path.write_text(json.dumps(payload))
+            with pytest.raises(ValueError, match="no translation units"):
+                translate.ingest("term2026-v1", str(path), "m")
+
+    def test_the_tools_own_result_file_is_unwrapped(self, tmp_path, monkeypatch):
+        import json
+
+        from aidag import translate
+
+        seen = {}
+
+        def stop(data):
+            seen.update(data)
+            raise RuntimeError("unwrapped")
+
+        monkeypatch.setattr(translate, "_flatten_chunks", stop)
+        path = tmp_path / "task.output"
+        path.write_text(json.dumps(
+            {"summary": "x", "agentCount": 2, "result": {"run_id": "r", "decisions_chunks": [[{"cid": "c"}]]}}
+        ))
+        with pytest.raises(RuntimeError, match="unwrapped"):
+            translate.ingest("r", str(path), "m")
+        assert seen["decisions_chunks"] == [[{"cid": "c"}]]

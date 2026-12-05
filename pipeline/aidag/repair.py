@@ -89,7 +89,7 @@ def _is_known_unrecoverable(c: dict, parti: str, datum: str, known: set) -> bool
     """
     from aidag.migrate_quotes import resolve_slug  # imports best_span from here
 
-    slug = resolve_slug(c["document"], parti, datum)
+    slug = resolve_slug(c["document"], parti, datum, c["quote"])
     return slug is not None and (slug, _normalize_ws(c["quote"])) in known
 
 
@@ -132,7 +132,7 @@ def run(run_id: str) -> None:
     import polars as pl
 
     from aidag.config import PROCESSED_DIR
-    from aidag.corpus import documents_for
+    from aidag.corpus import texts_by_kind
 
     sim_dir = RESULTS_DIR / "simulations" / run_id
     shards = sorted(sim_dir.glob("*.jsonl"))
@@ -166,12 +166,9 @@ def run(run_id: str) -> None:
             # align against exactly the documents this decision's agent was
             # served — under p5 that varies by date and by case
             datum, rm = meta.get(d["votering_id"], ("", ""))
-            corpus = {
-                kind: text
-                for kind, _tag, text in documents_for(
-                    party, datum, rm, d["votering_id"], d["prompt_version"]
-                )
-            }
+            corpus = texts_by_kind(
+                party, datum, rm, d["votering_id"], d["prompt_version"]
+            )
             # The allowlist names quotes the *re-extracted* geometry cannot
             # place. A pre-p6 decision is served `data/corpus/frozen/` above —
             # bytes the re-extraction never touched — so applying it there would

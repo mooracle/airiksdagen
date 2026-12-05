@@ -8,7 +8,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { groupBlocks, renderDoc, stripInvisible, formatCorpusDoc } = await import(
+const { groupBlocks, renderDoc, stripInvisible, formatCorpusDoc, docTitle } = await import(
   '../src/lib/doctext.ts'
 );
 
@@ -197,4 +197,16 @@ test('the fallback path renders exactly what formatCorpusDoc produced', () => {
 test('stripInvisible drops what the page will not draw and leaves prose alone', () => {
   assert.equal(stripInvisible('Vi vill se ett tryggt Sverige.'), 'Vi vill se ett tryggt Sverige.');
   assert.equal(stripInvisible('sam\u00ADhalle\u00A0och'), 'samhalle och');
+});
+
+test('a second document of a kind is titled apart from the first', () => {
+  const name = { M: 'Moderaterna', SD: 'Sverigedemokraterna' };
+  const title = (slug, sv) => docTitle(slug, { sv, partyName: (c) => name[c.toUpperCase()] });
+  assert.equal(title('valmanifest-2026-sd', true), 'Valmanifest 2026 — Sverigedemokraterna');
+  assert.equal(title('valmanifest-2026-sd-september', true), 'Valmanifest 2026 (september) — Sverigedemokraterna');
+  assert.equal(title('valmanifest-2026-sd-september', false), '2026 election manifesto (September) — Sverigedemokraterna');
+  assert.equal(title('handlingsprogram-m-2025', true), 'Handlingsprogram 2025 — Moderaterna');
+  assert.equal(title('handlingsprogram-m-2025', false), 'Action programme 2025 — Moderaterna');
+  // a slug the page has no rule for is shown as it is, never guessed at
+  assert.equal(title('något-annat', true), 'något-annat');
 });

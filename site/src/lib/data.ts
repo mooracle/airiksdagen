@@ -31,6 +31,14 @@ export interface Meta {
    * date. Mirrors PARTY_PROGRAMS so a citation can be resolved to the version
    * in force on the vote date. Absent on exports predating the registry. */
   party_programs?: Record<string, { slug: string; from: string }[]>;
+  /** A party's second document of a kind — M's action programme, SD's
+   * September manifesto — and the terms whose votes are read against it.
+   * Mirrors PLAN_SUPPLEMENTS. `terms` is not derived from `from`: a term is
+   * listed when its run was decided with the document. */
+  plan_supplements?: Record<
+    string,
+    { code: string; part_of: string; from: string; dated: string; label: string; terms: string[] }
+  >;
   attribution: string;
 }
 
@@ -64,7 +72,9 @@ export interface AiDecision {
   confidence: string;
   coverage: string;
   motivering: string;
-  citations: { document: string; quote: string; princip?: string; svag?: boolean }[];
+  /** `doc`: the slug of the party's second document of that kind, set by the
+   *  export only where the quote stands in it (see `citationDocSlug`). */
+  citations: { document: string; quote: string; princip?: string; svag?: boolean; doc?: string }[];
   omvarld?: { paverkar: boolean; faktorer: { faktor: string; effekt: string }[] };
   flags: string[];
   model: string;
@@ -494,6 +504,27 @@ export function manifestoTermOf(slug: string): Term | null {
   return listTerms().find((t) => String(t.manifesto_year) === m[1]) ?? null;
 }
 
+/**
+ * The term a document is the party's plan for, where that is a fact of the
+ * document and not of what has been cited from it: a term's manifesto, and a
+ * party's second document (`meta.plan_supplements`), which belongs to the terms
+ * read against it and to no other — M's action programme was adopted during
+ * 2022–2026 and no vote of that term was read against it.
+ */
+export function planTermOf(slug: string): Term | null {
+  const second = getMeta().plan_supplements?.[slug];
+  if (second) return listTerms().find((t) => second.terms.includes(t.id)) ?? null;
+  return manifestoTermOf(slug);
+}
+
+/** The programme a party's votes are read against today: the last edition it
+ *  adopted. It carries the citation counts of the term the index was built
+ *  from, and it is half of the sitting term's plan as well — a list that
+ *  labels only the manifesto "the plan" says the programme is not. */
+export function programmeInForce(party: string): string | null {
+  return getMeta().party_programs?.[party.toUpperCase()]?.at(-1)?.slug ?? null;
+}
+
 /** The term whose votes the citation counts on the document pages are — the
  *  term of the run the index was built from. One run, so one term: the counts
  *  of two Riksdags are never on one line. Null when no index is exported. */
@@ -579,7 +610,12 @@ export function citationDocSlug(
   document: string,
   voteDate?: string,
   rm?: string,
+  doc?: string,
 ): string | null {
+  // A kind is one document for a party and a date, except where the party's
+  // plan is two texts of that kind. Which one a quote stands in was settled by
+  // the export, against the texts (`export_site.second_document`).
+  if (doc) return doc;
   // The manifesto is the one a party stood on at the election that seated the
   // Riksdag casting the vote — a fact of the term, so it is read off the vote's
   // riksmöte and never off its date. Without one, the default term's.

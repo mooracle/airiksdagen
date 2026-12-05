@@ -49,8 +49,8 @@
    "n": 13,
    "bloc": "government",
    "coalition_baseline": 0.8462,
-   "programme_accuracy": 0.6923,
-   "programme_lift": -0.1538,
+   "programme_accuracy": 0.6154,
+   "programme_lift": -0.2308,
    "authored_reservation_n": 2,
    "override": {
     "strict": {
@@ -93,8 +93,8 @@
    "n": 13,
    "bloc": "support",
    "coalition_baseline": 0.6154,
-   "programme_accuracy": 1.0,
-   "programme_lift": 0.3846,
+   "programme_accuracy": 0.8462,
+   "programme_lift": 0.2308,
    "authored_reservation_n": 5,
    "override": {
     "strict": {
@@ -368,16 +368,16 @@
    "month": "2026-11",
    "n": 13,
    "coalition_baseline": 0.8462,
-   "programme_accuracy": 0.6923,
-   "programme_lift": -0.1538
+   "programme_accuracy": 0.6154,
+   "programme_lift": -0.2308
   },
   {
    "parti": "SD",
    "month": "2026-11",
    "n": 13,
    "coalition_baseline": 0.6154,
-   "programme_accuracy": 1.0,
-   "programme_lift": 0.3846
+   "programme_accuracy": 0.8462,
+   "programme_lift": 0.2308
   },
   {
    "parti": "C",
@@ -457,7 +457,27 @@
      "princip": "grundlagsskyddad aborträtt"
     }
    ],
-   "en": null
+   "en": {
+    "motivering": "The election manifesto explicitly demands that abortion apply equally to everyone in Sweden regardless of citizenship and that the Tidö government's opening to restrict the right to abortion for foreign citizens be repealed. The party programme makes freedom of association an unshakeable principle. The counter-proposal rejects the proposal precisely because it opens the way for a restricted right to abortion for foreign citizens and curtailed freedom of association, which the plan supports, even though the plan also wants to protect the right to abortion in the constitution.",
+    "citations": [
+     {
+      "quote": "Abortion shall apply equally to everyone who is in Sweden, regardless of citizenship. Repeal the Tidö government's opening to be able to restrict the right to abortion for foreign citizens.",
+      "princip": "equal right to abortion regardless of citizenship"
+     },
+     {
+      "quote": "Freedom of expression, freedom of religion and freedom of association are therefore unshakeable principles, which also include the freedom to abstain from religion and from organising.",
+      "princip": "unshakeable freedom of association"
+     },
+     {
+      "quote": "All people have equal rights and worth; everyone has the same fundamental rights and obligations.",
+      "princip": "equal rights for all"
+     },
+     {
+      "quote": "Protect the right to abortion in the constitution, in Sweden and throughout the EU.",
+      "princip": "constitutionally protected right to abortion"
+     }
+    ]
+   }
   },
   {
    "votering_id": "91EBF5B0-E95C-42DB-A2F4-499E158A98E9",
@@ -495,7 +515,27 @@
      "princip": "kultur i hela landet"
     }
    ],
-   "en": null
+   "en": {
+    "motivering": "The election manifesto demands that the arm's length principle be established and that political micromanagement of culture be counteracted. The party programme says that even publicly funded culture should be spared political finger-wagging and interference. The plan therefore supports the counter-proposal's demand that the Swedish Film Institute's independence and room for manoeuvre be safeguarded in the new ordinance.",
+    "citations": [
+     {
+      "quote": "Establish the arm's length principle and counteract political micromanagement, so that culture is not used for political purposes.",
+      "princip": "arm's length"
+     },
+     {
+      "quote": "Even when culture is publicly funded, it fares best when it is spared political finger-wagging and interference as far as possible.",
+      "princip": "culture without political interference"
+     },
+     {
+      "quote": "Politics shall beware of acting as an arbiter of taste and dictating the content of culture.",
+      "princip": "no political arbiter of taste"
+     },
+     {
+      "quote": "State cultural institutions shall spread their activities throughout the country.",
+      "princip": "culture throughout the country"
+     }
+    ]
+   }
   }
  ],
  "run_id": "term2026-v1"
