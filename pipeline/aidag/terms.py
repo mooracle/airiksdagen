@@ -56,8 +56,10 @@ class Government:
     # the prime-minister vote: chamber totals and the Riksdag's own votering id
     pm_vote: dict | None = None
     caretaker_from: str | None = None
-    # `start` is the Riksdag's announced schedule and had not happened when the
-    # row was written. Checked by `as_site_json(today=...)`, never trusted blind.
+    # `start` is the Riksdag's announced schedule and has not happened yet. The
+    # site says "is due to take office" while the open term's `as_of` is before
+    # that day (`as_site_json(today=...)`). Once it has happened and been checked
+    # against a source, take the flag off the row and move `as_of`.
     start_planned: bool = False
 
 
@@ -123,8 +125,10 @@ GOVERNMENTS: tuple[Government, ...] = (
         # policy or budget, so there is no support party to record.
         elected="2026-11-30",
         pm_vote={"votering": "2026/27:1130-1", "ja": 127, "nej": 158, "avstar": 63, "franvarande": 1},
+        # The konselj was held on 4 December 2026 as scheduled; checked against
+        # regeringen.se and sv.wikipedia.org (Regeringen Kristersson II) on
+        # 2026-12-05. The row carried `start_planned` until then.
         start="2026-12-04",
-        start_planned=True,
     ),
 )
 
@@ -160,9 +164,10 @@ TERMS: tuple[Term, ...] = (
         model="claude-opus-5-5",
         effort="high",
         status="open",
-        as_of="2026-12-03",
+        as_of="2026-12-05",
         sources=(
             "https://data.riksdagen.se/votering/ (2026/27:1130-1, statsministeromröstning)",
+            "https://www.regeringen.se/sveriges-regering/",
             "https://sv.wikipedia.org/wiki/Regeringsbildningen_i_Sverige_efter_valet_2026",
         ),
     ),

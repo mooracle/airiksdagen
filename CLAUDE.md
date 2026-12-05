@@ -230,8 +230,12 @@ uv run aidag agent-ingest --run-id term2026-v1 --input <merged> \
   included: November 2026 renders "Regering: Ulf Kristersson (M+KD+L), stödparti:
   SD, övergångsregering sedan valet". No 2022–2026 vote falls in a caretaker
   period, so older prompts did not move (`verify prompts`).
-- On the day a government takes office, `uv run aidag export-terms` — it reads as
-  planned until then.
+- A government that is elected and not yet in office carries `start_planned` on its
+  row, and the site says "is due to take office". The day it has taken office and a
+  source says so: take the flag off the row, move the open term's `as_of` to the day
+  of the check, then `uv run aidag export-terms`. The export alone changes nothing —
+  it speaks from `as_of`, not from the wall clock, so the same registry writes the
+  same bytes on any day. Kristersson II: done 2026-12-05, for 4 December.
 
 ### Votes, decisions, and what kind of decision
 
