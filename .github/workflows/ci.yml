@@ -9,8 +9,10 @@ jobs:
   pipeline:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      # A full version, not a major: setup-uv publishes no moving `v10` tag
+      # (none since v8, where its releases became immutable).
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync
       - run: uv run pytest -q
       # hermetic verify only (raw/processed are gitignored). Data-dependent
@@ -21,8 +23,8 @@ jobs:
   site:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - run: npm ci
